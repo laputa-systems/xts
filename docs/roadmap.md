@@ -2,6 +2,31 @@
 
 ## Status and mandate — 2026-12-20
 
+### Wind-down handoff — 2026-12-30 (final)
+
+**Main `ca65e6cb`** (PR #106 merged 19:02Z). Campaign 22 landed units 19–35 on the main line; all four external projects are qualified against tsc 7.1.2; the XSH pin is `72cf45b24` (ladder v2 below); the installed native-kit consumer route is on main (`dev/perf/native_acceptance.xsh`, [native-kit-trial.md](native-kit-trial.md)). What shipped, in order:
+
+- #84 units 19–20: perf baseline refresh; linked-module body checking → Voxl requalified under the stricter negative-control matrix (18/18).
+- #85 unit 21: round 54 warm-path profile; scanner ASCII-class inlining.
+- #86 unit 22: round 55 parser steady-state allocation fixes.
+- #87 unit 23: round 19 full entry-pipeline audit for every linked module, 7 `any` fallbacks → 0; pinned parser benchmark `dev/perf/xsh-parser-bench.xsh`.
+- #89 unit 24: round 20 real-entry shapes → `dev/external/voxl-types.xsh` through real entries (18/18 controls), synthetic import-only `main.ts` kept as a regression.
+- #90 CI: buildlib check timeout 120 s, native job timeout 20 min.
+- #91 unit 25: committed equivalent-work Bun-vs-XTS benchmark.
+- #96 unit 26: XSH pin `7c7137dd1` (XSH-746 wall fix, XSH-741 memory); Milestone 2 ladder v2; consumer baselines refreshed.
+- #97–#100, #102–#104 units 27–33: interpreter warm-libcheck slices (standard.select single closure walk; linewise leading-comment scan; lib-reference single byte pass; declarations index decoded with native splits; closure-selection cache sibling file; declarations parsed once per check; `environment.merge` empty-map fast paths).
+- #101 CI: `project` check timeout 240 s.
+- #105 unit 34: XSH pin `72cf45b24` — parser steady-state 176,393 allocs/pass (484‰) and 260 ms/pass on the pinned arm64 pair, exec 620 → 317 ms/pass on macOS, stuff warm rows back under pre-#1810 (1,755 → 862, 1,556 → 1,138 ms); three-mode warm 17/17.
+- #106 unit 35: installed native-kit consumer route (opt-in `--mode precompiled --workload xts-emit-project --native-kit-plan`), same-kit interpreter vs native parity, dispatch and phase receipts.
+
+**In flight (parked).** Round-66 WIP on `feat/unit-perf-warm10` @ `f5ec6446` (`perf(core): wip locations.locate fast path (unverified)`), pushed, no gates run. The owner decision on its small per-row allocation increases is pending: restructure the tail branch and run the round-66 gate set, or drop the branch.
+
+**Blocked — on the owner and the XSH captain.** The strict native-kit qualification for R needs Buildlib #202 (`native_kit`) and #203 (`native_kit_install`) merged (#202 then #203), and xsh #1846 and #1850 undrafted (both CLEAN). The XSH captain then merges #1846 → #1850 → #1847 → #1848 → #1856, cuts `release-<R>`, dispatches the "Native runtime kit" workflow at `revision = R` and sends the identity block. The pre-R trial kit `28e065d1` already qualified on threadripper (installer hit/publish, builder rc 0 in 27 s, byte-identical rebuild, interpreter/native stdout and stderr identical, 68 valid dispatch lines); [native-kit-trial.md](native-kit-trial.md) holds the numbers, digests and the staged strict-run script.
+
+**Next step.** When R + its archive arrive: download the artifact, place `runtime-kit.tar.xz` at `archive_cache/<archive_sha256>`, write `kit.env`, run the strict qualification in the pinned OCI image on threadripper, then admit `xts-emit-project` as a native-qualified row (unit 36 → PR) and follow with the Tinyspy → Stuff → Voxl rows one PR each (no default switch). Perf resumes on the emit-row warm path (printer `expression_code`/`emit_lines`, then names/linking) or the round-66 decision.
+
+**Hosts and tooling.** sentry is the only macOS host (m1-max retired, its XTS checkout removed); threadripper is the x86_64 Linux host for the container campaigns (pinned test image, forge and crabc staged under `~/native-trial-28e065`). Integrate a branch with `.work/bin/integrate <branch> <worktree>` (foreground, timeout 1800); harnesses run as `xsh dev/external/<name>-types.xsh -- ABS_TSC`; locked gates are `dev/corpus/climb check` and `climb score --update`; scratch lives in `.work/tmp/<lane>/`; the commit hook admits only feat|fix|perf|refactor|docs|test|build|ci|chore|revert.
+
 Tier 2, TypeScript 7.1 only. F0 admission and the bounded F1 implementation passed. Advance conventional F2 by qualified slice. Keep bulk checker work, F3 and runtime work behind their evidence gates. [Run the selected projects and probes](../README.md) with the pinned b2930301 pair. On Threadripper Alpine x86_64, seven interleaved pairs of `bench/tinyspy.xsh` at the earlier pin 6c3cd5e9 against ed2b3c24 show no cost change: median scan 38.9 to 39.1 ms, parse including scan 114.1 to 116.5 ms, emit 19.3 to 19.9 ms and peak RSS 107.0 to 104.3 MiB, on a busy host. On Apple silicon the locally built [XSH and xsht pair at 5fa483a7](https://github.com/laputa-systems/xsh/commit/5fa483a71b035c86aedefb9c5b7d10f750f6624c) passed all four Buildlib profiles and 16 oracle cases. The local [forward enum fix](https://github.com/laputa-systems/xsh/pull/946) at c439c5b1 passed the same profiles, 21 diagnostics projects and all 69 declaration probes at XTS 00a7914. At XTS `dc2b7bc`, the combined [XSH build](https://github.com/laputa-systems/xsh/commit/763c36a8c006d6b7c52d57a63076a31ebd8ccd4c) with #946 and #950 passed both producer reproducers, all four profiles, 16 selected diagnostic cases and 69 declaration probes on Apple silicon. Local builds can qualify immediately without waiting for releases. The [inventory](../dev/inventory/README.md) counts source files. Case expansion, applicability, filesystem invalidation and product performance remain open.
 
 The [three-module project](../tests/multiple) exercises two aliased imports with same-named exports, ambient declarations, a required recursive generic member and a checked property access. XTS, Microsoft 7.1.2, tsrs 6afe1493 default/fast and interim Bun 1.5.0 accept it. Bun executes both the original and the unchecked XTS bundle with the supplied cyclic host input and prints 42. The original type-invalid project still emits and bundles without checking. Checked failures publish nothing.
