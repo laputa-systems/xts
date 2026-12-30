@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths-ignore: [AGENTS.md, TODO.md, docs/**, work/**]
   workflow_dispatch:
   schedule:
     - cron: '23 7 * * 1'
