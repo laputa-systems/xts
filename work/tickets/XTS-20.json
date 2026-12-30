@@ -1,0 +1,18 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-20"
+  },
+  "title": "Small sources that tsc 7.1.2 decides and XTS does not",
+  "priority": "P4",
+  "state": "open",
+  "problem": "The corpus does not hold every form. Each source below is followed by what tsc does with it; XTS refuses it unless the line says otherwise. Columns count from 1. In a file that contains `@ts-ignore`, `with` is refused too, because the parser does not model which report the comment hides. The checker, the linker and the bundler still refuse most of what the frontend now prints. Where: src/parser/parser.xsh, src/parser/regexp.xsh; compare each with `dev/corpus/climb try FILE`.",
+  "recommendation": "Take one after the corpus unit that touches the same function, and delete its line here.",
+  "scope": [
+    "src/parser/parser.xsh",
+    "src/parser/regexp.xsh",
+    "dev/corpus/climb"
+  ]
+}

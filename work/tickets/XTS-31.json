@@ -1,0 +1,16 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-31"
+  },
+  "title": "Differential seed-20 parser diagnostic classes still differing from tsc",
+  "priority": "P3",
+  "state": "open",
+  "problem": "The 24 parser diagnostic-differs rows, by tsc code: TS1134 vs TS1003 (3: missing binding name in a declaration list, tsc `Variable declaration expected.`), TS1068 position (2, unclosed class then `export {};` at 2:1 vs 2:8), TS1193 vs TS1030 (2, `export\\nexport {};`), TS1435 vs TS1434 (2, tsc suggests a keyword), TS1440 vs TS1127 (2, `let \\{62} source 2;`), and singletons: TS1359 vs TS1005 (reserved word in parameter list), TS2657 vs TS1005 (one JSX parent), TS17008 vs TS1005 (truncated `<`), TS1005 vs TS1359, TS1128 vs TS1109 (`.superm()`), TS1005 vs TS1003 (`... ,v`), TS1005 vs TS1138 (`...: unknown[]`), TS1005 `'}'` vs TS1109, TS1005 `']'` vs TS1110, TS1005 position (2), TS2451 before TS2391, TS2695 before TS1107 (checker-first rows). Where: src/parser/parser.xsh; seed 20 (800 generated cases) after `aa5f0e6`: match 679, mismatch 85 (47 checker diagnostics XTS accepts, 14 jsx TS2717 harness artifact, 24 parser diagnostic-differs), xts-unsupported 36.",
+  "recommendation": "Work the largest general rules first (TS1134 for a missing declaration name; then TS1193/TS1435/TS1440/TS1068 position), probing pinned tsc 7.1.2 on the exact shapes and rerunning the seed-20 harness after each fix; leave the 36 honest refusals parked.",
+  "scope": [
+    "src/parser/parser.xsh"
+  ]
+}

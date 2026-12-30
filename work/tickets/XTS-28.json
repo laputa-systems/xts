@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-28"
+  },
+  "title": "Three JSON-import emit rows are unjudgeable in the corpus oracle",
+  "priority": "P3",
+  "state": "open",
+  "problem": "Each case imports an invalid `b.json` asset (`import b1 = require('./b.json')`). tsc 7.1.2 parses the JSON as a source file and reports its syntax errors under `b.json(…)` (TS1327 at 2:5 for the first two cases, TS1005/TS1136 at 1:1–1:18 for the third) in both the `--noCheck` emit pass and the `--noEmit` check pass. reference.mjs's `unchecked` test (`Object.keys(syntactic).some((name) => every[name] !== undefined)`) sees `b.json` in both maps and sets `all = null` for every unit of the case, so judge.mjs classifies any diagnostic on `file1.ts` as `reference-failure: tsc did not check it`. XTS emits the same tokens as tsc and reports TS1202@1:1, the same check tsc reports for the same file when `b.json` is valid; tsc skips semantic checks after the b.json syntax errors, so file1.ts records no tsc error at all. Where: dev/corpus/reference.mjs `answer` (`unchecked`), dev/corpus/judge.mjs (`unit.all === null`); compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts, compiler/requireOfJsonFileWithErrors.ts#file1.ts, compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts.",
+  "recommendation": "Restrict `unchecked` to program inputs (ignore error keys that are not roots such as `b.json` assets), or record asset syntax errors separately, then regenerate the oracle and baseline. These three rows are corpus debt, not XTS defects.",
+  "scope": [
+    "dev/corpus/reference.mjs",
+    "dev/corpus/judge.mjs"
+  ]
+}
