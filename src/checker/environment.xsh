@@ -11,54 +11,87 @@ export pure empty() -> Environment {
 
 ## The union of the names either environment declares.
 export pure merge(a: Environment, b: Environment) -> Environment {
-  var values = a.values
-  for name in b.values.keys() { values[name] = true }
-  var types = a.types
-  for name in b.types.keys() { types[name] = true }
-  var type_members = a.type_members
-  for name in b.type_members.keys() {
-    let incoming = b.type_members[name]
-    if let Ok(existing) = type_members.get(name) {
+  Environment(
+    values: union_names(a.values, b.values),
+    types: union_names(a.types, b.types),
+    type_members: union_lists(a.type_members, b.type_members),
+    type_bases: union_lists(a.type_bases, b.type_bases),
+    type_generics: overlay_text(a.type_generics, b.type_generics),
+    type_required: overlay_counts(a.type_required, b.type_required),
+    type_constraints: merge_constraints(a.type_constraints, b.type_constraints),
+  )
+}
+
+# The name set either map holds: an empty side leaves the other map as it is, and the larger side takes the names only the smaller one has. `values` and `types` are sets, so an entry's Bool is always true.
+pure union_names(a: Map[Bool], b: Map[Bool]) -> Map[Bool] {
+  return b when a.is_empty()
+  return a when b.is_empty()
+  if b.len() > a.len() {
+    var merged = b
+    for name in a.keys() { merged[name] = true }
+    return merged
+  }
+  var merged = a
+  for name in b.keys() { merged[name] = true }
+  merged
+}
+
+# The per-name union of two member-list maps: a name in both keeps its existing list order with the names only the incoming list adds appended.
+pure union_lists(a: Map[List[Str]], b: Map[List[Str]]) -> Map[List[Str]] {
+  return b when a.is_empty()
+  return a when b.is_empty()
+  var merged = a
+  for name in b.keys() {
+    let incoming = b[name]
+    if let Ok(existing) = merged.get(name) {
       var combined = existing
-      for member in incoming { if member not in combined { combined += [member] } }
-      type_members[name] = combined
+      for item in incoming { if item not in combined { combined += [item] } }
+      merged[name] = combined
     } else {
-      type_members[name] = incoming
+      merged[name] = incoming
     }
   }
-  var type_bases = a.type_bases
-  for name in b.type_bases.keys() {
-    let incoming = b.type_bases[name]
-    if let Ok(existing) = type_bases.get(name) {
-      var combined = existing
-      for base in incoming { if base not in combined { combined += [base] } }
-      type_bases[name] = combined
-    } else {
-      type_bases[name] = incoming
-    }
-  }
-  var type_generics = a.type_generics
-  for name in b.type_generics.keys() { type_generics[name] = b.type_generics[name] }
-  var type_required = a.type_required
-  for name in b.type_required.keys() { type_required[name] = b.type_required[name] }
-  var type_constraints = a.type_constraints
-  for name in b.type_constraints.keys() {
-    let incoming = b.type_constraints[name]
-    if let Ok(existing) = type_constraints.get(name) {
+  merged
+}
+
+# The two maps overlaid with the incoming map's entry winning for a shared name.
+pure overlay_text(a: Map[Str], b: Map[Str]) -> Map[Str] {
+  return b when a.is_empty()
+  return a when b.is_empty()
+  var merged = a
+  for name in b.keys() { merged[name] = b[name] }
+  merged
+}
+
+pure overlay_counts(a: Map[Int], b: Map[Int]) -> Map[Int] {
+  return b when a.is_empty()
+  return a when b.is_empty()
+  var merged = a
+  for name in b.keys() { merged[name] = b[name] }
+  merged
+}
+
+# The per-name union of two constraint-list maps: an existing list grows to the incoming length and an empty entry takes the incoming constraint.
+pure merge_constraints(a: Map[List[Str]], b: Map[List[Str]]) -> Map[List[Str]] {
+  return b when a.is_empty()
+  return a when b.is_empty()
+  var merged = a
+  for name in b.keys() {
+    let incoming = b[name]
+    if let Ok(existing) = merged.get(name) {
       var combined = existing
       var i = 0
       while i < incoming.len() {
         if i >= combined.len() { combined += [incoming[i]] } else if combined[i] == "" { combined[i] = incoming[i] }
         i += 1
       }
-      type_constraints[name] = combined
+      merged[name] = combined
     } else {
-      type_constraints[name] = incoming
+      merged[name] = incoming
     }
   }
-  Environment(values:, types:, type_members:, type_bases:, type_generics:, type_required:, type_constraints:)
+  merged
 }
-
 ## An environment from global value and type names and interface member and base lists; repeated names collapse.
 export pure from_lists(values: List[Str], types: List[Str], type_members: Map[List[Str]] = {}, type_bases: Map[List[Str]] = {}, type_generics: Map[Str] = {}, type_required: Map[Int] = {}, type_constraints: Map[List[Str]] = {}) -> Environment {
   Environment(values: {name: true for name in values}, types: {name: true for name in types}, type_members:, type_bases:, type_generics:, type_required:, type_constraints:)
