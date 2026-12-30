@@ -89,6 +89,9 @@ exit 101 unless standard.references("/// <reference LIB=\"es5\" />") == ["es5"]
 exit 102 unless standard.references("/// <reference lib=\"es5\"/>\r\n/// <reference lib=\"es6\"/>\r\nconst x = 1;") == ["es5", "es6"]
 exit 103 unless standard.references("\u{FEFF}/// <reference lib=\"es5\" />") == ["es5"]
 exit 104 unless standard.references("\t/// <reference lib=\"es5\" />") == ["es5"]
+# U+2028 and a lone CR end a line comment like LF does.
+exit 105 unless standard.references("/// <reference lib=\"es5\" />\u{2028}/// <reference lib=\"es6\" />") == ["es5", "es6"]
+exit 106 unless standard.references("/// <reference lib=\"es5\" />\r/// <reference lib=\"es6\" />") == ["es5", "es6"]
 
 # Closure over the reference edges: depth first in source order, each lib once.
 const graph: Map[Str] = {
