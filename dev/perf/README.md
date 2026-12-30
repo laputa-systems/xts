@@ -23,6 +23,7 @@ xsh dev/perf/consumers.xsh --mode warm --workload xts-emit-mitt
 xsh dev/perf/consumers.xsh --modes cold,warm --json .work/tmp/perf/modes.json
 xsh dev/perf/consumers.xsh --mode all --rounds 3 --json .work/tmp/perf/all.json
 xsh dev/perf/consumers.xsh --mode precompiled
+xsh dev/perf/consumers.xsh --mode precompiled --workload xts-emit-project --native-kit-plan /abs/plan.json --json .work/tmp/perf/native.json
 ```
 
 Linux isolated measurements are authoritative; macOS numbers are local
@@ -53,14 +54,13 @@ counts and bytes match across lane worktrees, the primary checkout and hosts.
 | `--mode MODE`, `--modes LIST` | Execution modes: `cold` (default), `warm`, `precompiled`, `all`, or a comma-separated list such as `cold,warm,precompiled`. The two flags are synonyms. |
 | `--no-instrumented` | Skip the cold `xsht runtime-stats` runs and the allocation gate. Refused with `--update-baseline`. |
 | `--update-baseline` | Record this run's cold gate rows into the baseline file. Reviewed, never automatic; cold-only. |
+| `--native-kit-plan PATH` | Explicit opt-in to the one installed-kit acceptance row (`xts-emit-project`, precompiled mode). No interpreter fallback. |
 | `--json PATH` | Write the structured report (modes, per-mode host state, samples, medians, receipts, gates), e.g. under `.work/tmp/perf/`. |
 
 Exit status is 0 when all selected gates pass, on `--list`, on a clean
-`--update-baseline` run, and on `--mode precompiled` (which records
-availability and never fails); 1 on a gate mismatch, a missing baseline row, or
+`--update-baseline` run, and on `--mode precompiled` without a plan (which records unavailability); 1 on a gate mismatch, a missing baseline row, or
 a workload whose rounds or instrumented run disagree; 2 on an invocation error,
-missing tools or a missing baseline; 3 if a native/AOT command is advertised but
-the precompiled measurement is not yet wired.
+missing tools or a missing baseline; 3 on native qualification failure (including acquisition, installation, build, dispatch or proof failure).
 
 ## Modes
 
@@ -72,7 +72,7 @@ result also carries `mode`):
 | --- | --- | --- |
 | cold | Every child runs with `XSH_PREPARED_CACHE=off`: XSH prepares, checks, lowers and verifies the entry script in every process. | Every baseline field, including the `xsht runtime-stats` allocation counters from the separate instrumented run. |
 | warm | `XSH_PREPARED_CACHE` is a per-workload directory under `.work/tmp/perf/prepared-cache/<id>` and `XSH_PREPARED_CACHE_RECEIPT` is `.work/tmp/perf/receipts/<id>.jsonl` (absolute paths under the checkout scratch). A `lib_env` workload also gets `XTS_ENV_CACHE` under `.work/tmp/perf/env-cache/<id>`. | Exit status, stdout/stderr hashes and bytes, artifacts, inputs and commands against the same cold baseline rows. Allocations are not gated and no instrumented run is made (`instrumented: null`). |
-| precompiled | Nothing runs: the pinned tools advertise no native/AOT build or run command. | Never fails. Records `precompiled: {"available": false, "reason": ...}` per workload and prints a summary line. |
+| precompiled | Explicit plan only: `xts-emit-project` runs via the verified Buildlib installer and canonical XSH kit builder. Other rows remain unavailable. | Exact output, status, input and artifact baseline; independent same-kit interpreter parity; positive named XTS native dispatch in all three verified proof modes. An invalid or failed explicit kit fails closed. |
 
 With no mode flag only cold runs, so the default invocation is unchanged. With
 more than one mode selected (for example `--modes cold,warm` or `--mode all`)
@@ -87,11 +87,54 @@ Why they are separate: cold includes preparing `src/xts.xsh` and its `use`
 closure (parsing, checking, lowering and verifying) in the measured child;
 warm excludes preparation and replays a stored program image, so its wall time
 is the cache hit path (decode, structure, proof, full verification) plus
-execution; precompiled would exclude the interpreter's preparation and the
-interpreter itself if a native build existed. Mixing them would hide the
+execution; precompiled includes native executable startup and execution (including the remaining interpreted functions), with acquisition/install and cold/unchanged rebuild measurements recorded separately. Mixing them would hide the
 preparation cost cold measures. Because every mode gates against the same cold
 baseline rows (minus allocations in warm), a warm hit cannot silently change
 what a workload prints or writes.
+
+### Explicit native-kit acceptance
+
+Initially Linux x86-64, verification profile only. Use locally provisioned
+clean Buildlib and XSH checkouts at the exact pinned revisions; the XSH
+revision must contain the composed proof-bearing translator and canonical
+kit builder. The archive must already be available in the verified archive
+cache for offline mode. The plan is independently supplied metadata, not
+inferred from the archive or producer-only transport evidence:
+
+```json
+{
+  "expected": {
+    "runtime_revision": "<exact 40-digit composed XSH revision>",
+    "target": "x86_64-unknown-linux-musl",
+    "profile": "verification",
+    "toolchain_envelope": "<sha256>",
+    "translator_sha256": "<sha256>"
+  },
+  "archive_sha256": "<sha256>",
+  "manifest_sha256": "<sha256>",
+  "pin_file": "/abs/native-kit-pin.json",
+  "pin_sha256": "<sha256>",
+  "archive_cache": "/abs/archive-cache",
+  "installed_cache": "/abs/installed-cache",
+  "offline": true,
+  "buildlib_checkout": "/abs/buildlib",
+  "buildlib_revision": "<exact 40-digit Buildlib revision>",
+  "xsh_checkout": "/abs/xsh",
+  "xts_revision": "<exact 40-digit XTS revision>"
+}
+```
+
+The pin file is Buildlib's `native_kit.Pin`; the helper delegates acquisition,
+safe extraction and installed-cache verification to `native_kit_install.acquire_installed`.
+The canonical builder revalidates the installed kit and toolchain. The
+qualification compares an actual direct executable and its unchanged rebuild
+against the same-kit interpreter, requires trusted/full/oracle verification
+receipts and named XTS dispatch, and checks the existing baseline row. Only
+then is the row reported as available. The `native_evidence` object records
+observed acquisition/install (combined installer wall/CPU), cold build,
+unchanged rebuild, both direct run timings, and package and binary identities;
+plain measured rounds are separate from diagnostic runs. No performance
+threshold, release promotion or default switch is implied by this row.
 
 ### Warm prepared cache and receipts
 

@@ -20,7 +20,7 @@ level = "local"
 timeout = 30
 
 [profiles.conformance]
-checks = ["smoke", "controls", "parser", "frontend", "operators", "forms", "labels", "switch", "optional", "classes", "spread", "numeric", "toplevel", "statements", "library", "standard", "environment", "environment_codec", "environment_cache", "config", "async", "calltypes", "regex", "members", "genericarrows", "quotedkeys", "constructions", "ambient", "scripts", "reexports", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "sourcemap", "binder", "names", "accessors", "linking", "differential"]
+checks = ["smoke", "controls", "parser", "frontend", "operators", "forms", "labels", "switch", "optional", "classes", "spread", "numeric", "toplevel", "statements", "library", "standard", "environment", "environment_codec", "environment_cache", "config", "async", "calltypes", "regex", "members", "genericarrows", "quotedkeys", "constructions", "ambient", "scripts", "reexports", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "sourcemap", "binder", "names", "accessors", "linking", "differential", "native_acceptance"]
 
 [profiles.performance]
 checks = ["graph", "kernel", "controls", "pages", "dense", "arena"]
@@ -42,6 +42,12 @@ needs = ["check"]
 command = ["xsh", "tests/parser.xsh"]
 level = "local"
 timeout = 120
+
+[checks.native_acceptance]
+needs = ["check"]
+command = ["xsh", "tests/native_acceptance.xsh"]
+level = "local"
+timeout = 30
 
 [checks.differential]
 needs = ["check"]
