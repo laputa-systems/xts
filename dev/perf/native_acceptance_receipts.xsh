@@ -8,6 +8,7 @@ export type Plan = {
   archive_cache: Str, installed_cache: Str, offline: Bool,
   buildlib_checkout: Str, buildlib_revision: Str, xsh_checkout: Str, xts_revision: Str,
 }
+## One member of the proof-bearing native package: its name, size, SHA-256 and file mode.
 export type Member = {name: Str, size: Int, sha256: Str, mode: Int}
 ## Exact builder receipt; the required proof member is part of package identity.
 export type Build = {
@@ -15,10 +16,13 @@ export type Build = {
   toolchain_envelope: Str, translator_sha256: Str, rustc_units: Int, output: Str,
   program_sha256: Str, output_sha256: Str, package_format: Str, package_members: List[Member],
 }
+## One prepared-image verification phase: how many times it ran and its total time in nanoseconds.
 export type Phase = {count: Int, ns: Int}
+## The prepared-image phase receipts an installed native binary reports: decode, structure, proof and full verification.
 export type Phases = {decode: Phase, structure: Phase, proof: Phase, full: Phase}
 const DISPATCH = "xsh-native-dispatch\t"
 const BUILD_RECEIPT = "native-kit-receipt\t"
+## The target this verification envelope qualifies on: x86_64 Linux musl.
 export const TARGET = "x86_64-unknown-linux-musl"
 
 pure digest(value: Str) -> Bool { rx"^[0-9a-f]{64}$".matches(value) }
