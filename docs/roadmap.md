@@ -101,6 +101,71 @@ XTS execution allocations (warm): 109,630 / 21.1 MB for xts-emit-project up to 2
 
 **Caveats.** The first warm pass missed the prepared cache (the driver pre-created the cache directory mode 0755; xsh requires a private 0700 directory, so every store failed) and was discarded; the rerun let xsh create each row's directory and its receipts confirm hits (32 trusted, 10 promoted, 10 misses). The cold per-round `timings.tsv` was overwritten when the warm rerun copied its output back; cold and Bun medians are the values printed by the analysis before the overwrite, and the per-round `rs-cold` JSONs and artifacts are intact. `xsht runtime-stats` under a prepared cache reports instrumented preparation close to cold (3.7–19 s) although receipts show `hit:trusted`; hit preparation is taken from the receipt phases. Artifacts differ by design (throughput comparison only): e.g. mitt bundle 607 B XTS vs 881 B Bun. Other Bun variants: `--no-bundle` 1–3 ms, default emit 3 ms, default bundle unavailable for the transpile rows (bundling test files as entries errors).
 
+### Milestone 2 ladder — XSH pin 7c7137dd1, Linux arm64 · 2026-12-30
+
+Pin bump `aeff83c03` → `7c7137dd1` (XSH #1810 warm hit, #1819 record construction, #1813 Crabc, #1815, #1820/#1821) with the committed [`dev/perf/xsh-bun-equivalent.xsh`](../dev/perf/xsh-bun-equivalent.md) equivalent-work bench and the env-cache `xts-check-project-lib` row. Measurement: `ubuntu:26.04` container on the ctrs engine (kernel 7.3.7 aarch64, 17 CPUs), pinned linux-musl pair `7c7137dd1` (xsh 24,997,704 B `f901af9c…`, xsht 35,789,512 B `2c12fae5…`), XTS tree `8b05c65b`, pinned `stuff` 43c9b4a2 copy, `../voxl/web/src`, Bun 1.5.0 linux-aarch64 (exe 142,603,096 B `7f88e16a…`); in-container loadavg 0.0–1.4, host load 4.9–10.
+
+**XSH producer acceptance** (`dev/perf/xsh-parser-bench.xsh`, before `aeff83c03` → after `7c7137dd1`; macOS host, arm64 counts in parentheses agree within 1%):
+
+| parse row | steady allocs/pass before → after | Δ | ratio_permille |
+| --- | ---: | ---: | ---: |
+| tinyspy-test | 363,166 → 180,144 (arm64 178,534) | −50.4% | 998 → 495 (target ≤ 500: met) |
+| tinyspy-spyon | 100,796 → 57,035 (56,963) | −43.4% | – |
+| mitt-index | 34,816 → 20,456 (20,415) | −41.2% | – |
+
+Per-record construction (allocs / bytes per iteration) before → after: `span` 2.0/120 → 1.0/96; `payload` 4.0/152 → 1.0/160; `statement` 11.0/848 → 2.0/672; `list` 4.0/280 → 3.0/160; `fieldwrite` 5.0/432 → 0/0; `spread` 17.0/6,104 → 2.0/4,752; `map_assign` 24.0/10,656 → 21.0/10,576; `map_rebuild` 435.0/42,849 → 30.0/12,320 (arm64 29.0). Warm whole-row medians (macOS, 3 runs): emit-tinyspy 443 → 521 (noisy under load 30), emit-mitt 244 → 162, transpile-tinyspy 1,247 → 1,041, transpile-mitt 362 → 323, voxl 2,332 → 2,309; arm64: 237, 116, 703, 210, 1,469 ms.
+
+**Equivalent-work Bun 1.5.0 vs XTS** (`xsh-bun-equivalent.xsh --rounds 3`; XTS warm = median of 3 warm-hit runs, Bun = median one-process wall; gap = 0.80 / (Bun/XTS warm); "–" where Bun is under 1 ms so the ratio is nominal):
+
+| row | XTS cold | XTS warm | warm allocs / bytes | Bun | Bun/XTS warm | gap to 0.80 | target ms | met |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| xts-emit-project | 4,150 | 80 | 10,624 / 2.8 MB | <1 | – | – | 50 | no |
+| xts-emit-mitt | 3,354 | 122 | 34,469 / 11.2 MB | <1 | – | – | 50 | no |
+| xts-transpile-mitt | 3,375 | 212 | 123,180 / 44.6 MB | 1 | 0.004 | 170× | 200 | no |
+| xts-bundle-mitt | 3,332 | 115 | 33,789 / 11.1 MB | 2 | 0.017 | 46× | 200 | yes |
+| xts-emit-tinyspy | 3,370 | 239 | 152,284 / 50.6 MB | <1 | – | – | 100 | no |
+| xts-transpile-tinyspy | 3,925 | 721 | 447,138 / 171.1 MB | 1 | 0.001 | 577× | – | – |
+| xts-bundle-tinyspy | 3,397 | 241 | 167,300 / 55.2 MB | 2 | 0.008 | 96× | – | – |
+| stuff-dashboard-transpile | 4,989 | 1,755 | 862,102 / 317.1 MB | 1 | – | – | – | – |
+| stuff-worker-transpile | 4,781 | 1,556 | 948,765 / 343.9 MB | 1 | – | – | – | – |
+| voxl-bundles | 14,381 | 1,455 | 1,059,607 / 366.6 MB | 8 | 0.005 | 146× | 500 | no |
+
+Cold walls are XSH preparation (97–99%): the pair still pays ~3.3–5.0 s per invocation without a prepared cache (voxl 14.4 s for four steps), and bun-empty startup is <1 ms. Against the Milestone 2 baseline warm medians the trusted-hit walls moved: emit-project 112 → 80, emit-mitt 150 → 122, transpile-mitt 251 → 212, bundle-mitt 155 → 115, emit-tinyspy 298 → 239, transpile-tinyspy 725 → 721, bundle-tinyspy 307 → 241, voxl 1,893 → 1,455; stuff-dashboard 1,361 → 1,755 and stuff-worker 1,425 → 1,556 are new-pair regressions on the big transpile rows (see below).
+
+**XTS consumer three-mode** (`consumers.xsh --modes cold,warm,precompiled --rounds 1 --warmup 1`, arm64):
+
+| row | cold ms | warm ms | warm/cold | speedup |
+| --- | ---: | ---: | ---: | ---: |
+| xsh-frontend | 3,463 | 3,316 | 96% | 1.0× |
+| xts-check-project | 3,436 | 336 | 10% | 10.2× |
+| xts-check-multiple | 3,549 | 347 | 10% | 10.2× |
+| xts-bundle-check-multiple | 4,091 | 377 | 9% | 10.9× |
+| xts-emit-project | 3,800 | 368 | 10% | 10.3× |
+| xts-emit-mitt | 3,518 | 369 | 10% | 9.5× |
+| xts-transpile-mitt | 4,474 | 457 | 10% | 9.8× |
+| xts-bundle-mitt | 3,306 | 384 | 12% | 8.6× |
+| xts-emit-tinyspy | 3,376 | 491 | 15% | 6.9× |
+| xts-transpile-tinyspy | 4,377 | 1,038 | 24% | 4.2× |
+| xts-bundle-tinyspy | 3,670 | 548 | 15% | 6.7× |
+| bench-tinyspy | 3,023 | 415 | 14% | 7.3× |
+| bench-external-tinyspy | 3,976 | 423 | 11% | 9.4× |
+| stuff-worker-transpile | 5,001 | 2,041 | 41% | 2.5× |
+| stuff-dashboard-transpile | 5,066 | 2,035 | 40% | 2.5× |
+| voxl-bundles | 14,595 | 1,546 | 11% | 9.4× |
+| xts-check-project-lib | 23,457 | 422 | 1.8% | 55.6× |
+
+The warm column here includes the first-hit promotion proof (~240–300 ms full proof; the single measured round is the first hit after the warmup store), so its walls sit ~250 ms above the trusted-hit walls in the equivalent-work table. `precompiled` is unavailable for all 17 rows (the pinned xsh has no native/AOT execution command). `xts-check-project-lib` (lib-enabled check, env artifact): warm hit, artifact 274,263 B (values 1,013 / types 2,053), 422 ms vs 23,457 ms cold. Cold rows failed the gate against the pre-bump baseline because the baseline refresh (`07788825`) was committed after the container run; warm was 17/17.
+
+**Read.** The pin delivers the XSH producer win: steady parse allocations halved (tinyspy-test 495‰, XSH-737 target met with the margin small: 180,144 vs 181,942) and every record-shape probe dropped (field writes free, spread 17 → 2 allocs, map_rebuild 435 → 30). On the warm ladder the trusted-hit walls fell on 8 of 10 Bun-comparable rows (−1% to −29%) and `xts-bundle-mitt` hit its 200 ms tier (115 ms); `xts-transpile-mitt` is 6% from its 200 ms tier (212 ms); `xts-emit-mitt` 122 ms and `xts-emit-project` 80 ms are within 2.4× and 1.6× of the 50 ms emit tier. Bun stays at 1–2 ms on the emit/transpile/bundle rows (57×–721× faster than XTS warm) and 8 ms on voxl (182×), so the gaps to 0.8× are 46×–577× where Bun is ≥ 1 ms and 1,245×–1,404× on the 1 ms stuff rows; rows where Bun is under 1 ms carry a nominal gap. The two heavy stuff transpile rows regressed against the baseline (dashboard 1,361 → 1,755 ms, worker 1,425 → 1,556 ms) — verified as a pin-side wall regression, not container noise (the same container ran the old and new pairs alternately, two passes, loadavg ≤ 3: dashboard old 1,247 / 1,393 ms vs new 2,161 / 3,090 ms, worker old 1,307 / 1,791 ms vs new 1,951 / 2,442 ms, with execution allocations halved, 1.70M → 864k and 1.90M → 948k, and identical outputs). Profiling the dashboard row on both pairs shows the whole parser tree ~2× slower in wall on the new pair (`parse` inclusive 1,242 → 2,440 ms, `expression_statement` 1,647 → 3,332, `arrow_body` 1,380 → 2,753, scanner `punct_at` 44 → 561 ms, `word_at` 28 → 351 ms), consistent with the macOS parser-bench steady-exec jump (209 → 620 ms per pass); the record-construction changes cut allocations but cost interpreter wall on this workload.
+
+**XSH asks, ranked** (from the accepting bench):
+1. Wall-time regression on the parser hot path: the new runtime executes the parser ~2× slower in wall on the big transpile rows (profile above; scanner `punct_at`/`word_at` 10×), while allocations halved — investigate before the next pin.
+2. Warm-hit preparation: decode ~28–30 ms per hit (plus ~4 ms structure) → ≤ 10 ms (`XSH-483` S4 / `XSH-739`). It is ~35–40% of the emit-project / emit-mitt warm wall (80 / 122 ms) and the floor for the 50 ms emit tier.
+3. One-element list `[Span]`: 3.0 allocs / 160 B (Span 1.0/96 + list 2.0/64) → a single allocation for a list of records (`Arc<[T]>` or inline small list).
+4. `spread` 2.0 allocs / 4,752 B per iteration: still copies the 107-field record body → shared copy-on-write body or in-place update when uniquely owned.
+5. `map_assign` 21 allocs / 10,576 B per update (BTreeMap node copies) → persistent map with cheaper single-key update.
+6. XTS-side next profile: printer, name-analysis/export tables and linking on the warm path (exec-only is still 17–730 ms per row, voxl 1,316 ms), plus the two stuff transpile rows above: re-profile after the pin.
+
 ### Transition: checker qualification and performance · 2026-12-26
 
 On the principal's 2026-12-26 review the frontend hillclimb reached its strategic milestone at main `16272cc` (emit 13388/13462, declaration 1315/1318, grammar 1547/1584, syntax 724/730, jsx 477/477). The campaign transitions: absolute corpus closure is no longer a gate; parked rows stay visible in the denominator as debt, and the frontend corpus becomes a permanent regression gate for every later check. Capacity moves to (1) native checker qualification, first the mitt type-compilation tests (`tests/external/mitt/test/test-types-compilation.ts`, 12 `@ts-expect-error` markers, run by upstream as `tsc test/test-types-compilation.ts --noEmit --strict`), then Tinyspy, Stuff and Voxl, with exact-revision receipts and `@ts-expect-error`-aware negative controls; (2) end-to-end performance hillclimbing on the real consumers (mitt, Tinyspy, Stuff, Voxl, the xsht/xsh frontend) for compile, check, emit and bundle time and memory, profiling XTS phases against the XSH producer and runtime costs and coordinating XSH producer work with the XSH captain (landed there: shared list literals #1669, byte-native paths #1686, borrowed list iteration #1688, byte reads/writes #1689/#1691, inline method arguments #1690, dense scalar lists #1693); and (3) independent held-out and generated differential tests beyond the visible corpus. Semantic diagnostics such as TS1240/TS1241 come from the checker's type model, not from parser heuristics. The remaining genuine frontend defects are finished first: the CommonJS `.cts` printer (XTS-21, 79 verdicts), TS1240/TS1241 decorator signature checks (XTS-22, 27 verdicts), the remaining syntax rows, the two large/deep inputs, and the three reference-oracle and three nested-package declaration rows.
