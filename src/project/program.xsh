@@ -497,7 +497,10 @@ pure linked_modules(graph: Graph) -> Result[checker.LinkedModules, ResultSet] {
   Ok(checker.LinkedModules(entry: links, libraries:))
 }
 
-pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, std_declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Result[List[model.Parsed], ResultSet] {
+# The parsed declaration files a check audits with: the ambient declarations, and the tsconfig declaration roots when the configuration lists roots (then no ambient declarations are read).
+type Declared = {ambients: List[model.Parsed], roots: List[model.Parsed]}
+
+pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[model.Parsed], libraries: List[model.Parsed] = [], settings: resolver.ProjectSettings? = null, std_declarations: environment_cache.Declarations = environment_cache.empty_declarations()) -> Result[Declared, ResultSet] {
   let index = graph.base + graph.sources.len()
   let start = model.Span(start: 0, end: 0)
   if "tsconfig.json" in files {
@@ -518,7 +521,7 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
       if std_declarations.files.is_empty() and ! globals.supported(libraries + environment, graph.sources[0]) {
         return Err(problem(model.FileId(0), start, "unsupported", "Unsupported global interface environment"))
       }
-      return Ok([])
+      return Ok(Declared(ambients: [], roots: environment))
     }
   }
   if std_declarations.files.is_empty() and ! libraries.is_empty() and ! globals.supported(libraries, graph.sources[0]) {
@@ -535,7 +538,12 @@ pure declarations(files: Map[Str], graph: Graph, required: Bool, prior: List[mod
     return Err(failed(ambient.diagnostics)) unless ambient.diagnostics.is_empty()
     ambients += [ambient]
   }
-  Ok(ambients)
+  Ok(Declared(ambients:, roots: []))
+}
+
+# The declaration files the entry audit treats as roots: the tsconfig declaration roots when the configuration lists them, else the ambient declarations, as declaration_file_names selects.
+pure declaration_roots(declared: Declared) -> List[model.Parsed] {
+  if declared.roots.is_empty() { declared.ambients } else { declared.roots }
 }
 
 ## Keep parsed identities and checker decisions from one in-memory check.
@@ -556,11 +564,13 @@ export pure recheck(files: Map[Str], previous: Snapshot, libraries: List[model.S
   let global_env = project_environment(files, settings, parsed, environment.scan(lib_sources))
   let graph = load(files, .Check, previous.sources, parsed.len(), previous.entry_diagnostics, settings:, global_env:, prior_unresolved: previous.entry_unresolved)?
   let linked = linked_modules(graph)?
-  let ambients = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
+  let declared = declarations(files, graph, ! linked.libraries.is_empty(), previous.sources, parsed, settings:)?
+  let ambients = declared.ambients
+  let roots = declaration_roots(declared)
   let entry = graph.sources[0]
   let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
-  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:, declaration_roots: root_declarations(files, settings))
-  let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
+  let checked = checker.recheck(entry, linked, ambients, previous.relations, extra_diagnostics(entry, graph.entry_diagnostics), global_env, no_implicit_any:, declaration_roots: roots)
+  let modules = module_audits(linked, ambients, roots, global_env, checked.diagnostics)
   let diagnostics = checked.diagnostics + modules.diagnostics
   let unresolved = checked.unresolved + graph.entry_unresolved + modules.unresolved
   for item in diagnostics {
@@ -582,30 +592,16 @@ pure declared_function_values(values: Map[model.SignatureType], parsed: model.Pa
   out
 }
 
-# The global function values the program's root declaration files and ambient declarations name, keyed by name.
-pure ambient_values(files: Map[Str], settings: resolver.ProjectSettings?, ambients: List[model.Parsed]) -> Map[model.SignatureType] {
+# The global function values the program's ambient declarations and root declaration files name, keyed by name.
+pure ambient_values(ambients: List[model.Parsed], roots: List[model.Parsed]) -> Map[model.SignatureType] {
   var values: Map[model.SignatureType] = {}
   for ambient in ambients { values = declared_function_values(values, ambient) }
-  for name in declaration_file_names(files, settings) {
-    continue when name == "main.ts" or !name.ends_with(".d.ts") or name not in files
-    let parsed = parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
-    values = declared_function_values(values, parsed)
-  }
+  for root in roots { values = declared_function_values(values, root) }
   values
 }
 
-# The root declaration files (tsconfig files roots other than main.ts) parsed once for the entry and linked module audits.
-pure root_declarations(files: Map[Str], settings: resolver.ProjectSettings?) -> List[model.Parsed] {
-  collect {
-    for name in declaration_file_names(files, settings) {
-      continue when name == "main.ts" or !name.ends_with(".d.ts") or name not in files
-      yield parser.parse(model.Source(id: model.FileId(0), name:, text: files.get(name) ?? ""))
-    }
-  }
-}
-
 # Every linked module runs the entry semantic audit with the module's own declarations and the type and value bindings its imports and root ambient declarations provide, reported at that module's positions, and its unresolved ops roll up with the entry's.
-pure module_audits(files: Map[Str], settings: resolver.ProjectSettings?, linked: checker.LinkedModules, ambients: List[model.Parsed], global_env: environment.Environment, decided: List[model.Diagnostic] = []) -> entry.EntryAudit {
+pure module_audits(linked: checker.LinkedModules, ambients: List[model.Parsed], roots: List[model.Parsed], global_env: environment.Environment, decided: List[model.Diagnostic] = []) -> entry.EntryAudit {
   var targets: Map[entry.ModuleDeclared] = {}
   var target_values: Map[Map[model.SignatureType]] = {}
   for {key: name, value: module} in linked.libraries {
@@ -618,14 +614,14 @@ pure module_audits(files: Map[Str], settings: resolver.ProjectSettings?, linked:
   for item in decided {
     if item.category == .Unsupported { refused = refused.add(item.file.index) }
   }
-  let ambient = ambient_values(files, settings, ambients)
+  let ambient = ambient_values(ambients, roots)
   var ambient_templates: List[model.AmbientTemplateSite] = []
   var ambient_aliases: List[model.AmbientAliasSite] = []
   for ambient_file in ambients {
     ambient_templates = ambient_templates + ambient_file.ambient_templates
     ambient_aliases = ambient_aliases + ambient_file.ambient_aliases
   }
-  for declaration in root_declarations(files, settings) {
+  for declaration in roots {
     ambient_templates = ambient_templates + declaration.ambient_templates
     ambient_aliases = ambient_aliases + declaration.ambient_aliases
   }
@@ -698,10 +694,12 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
   if checks(operation) {
     match declarations(files, graph, ! linked.libraries.is_empty(), [], parsed_libraries, settings:, std_declarations:) {
       Err(result) => return result
-      Ok(ambients) => {
+      Ok(declared) => {
+        let ambients = declared.ambients
+        let roots = declaration_roots(declared)
         let no_implicit_any = if let config = settings { config.no_implicit_any } else { true }
-        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:, declaration_roots: root_declarations(files, settings))
-        let modules = module_audits(files, settings, linked, ambients, global_env, checked.diagnostics)
+        let checked = checker.audit(entry, linked, ambients, extra_diagnostics(entry, graph.entry_diagnostics), global_env, std_declarations, no_implicit_any:, declaration_roots: roots)
+        let modules = module_audits(linked, ambients, roots, global_env, checked.diagnostics)
         let diagnostics = checked.diagnostics + modules.diagnostics
         if ! diagnostics.is_empty() or operation == .Check {
           return ResultSet(diagnostics:, artifacts: [], bundle: "", sources: [source.source.name for source in sources], unresolved: checked.unresolved + graph.entry_unresolved + modules.unresolved)
