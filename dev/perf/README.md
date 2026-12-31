@@ -54,7 +54,7 @@ counts and bytes match across lane worktrees, the primary checkout and hosts.
 | `--mode MODE`, `--modes LIST` | Execution modes: `cold` (default), `warm`, `precompiled`, `all`, or a comma-separated list such as `cold,warm,precompiled`. The two flags are synonyms. |
 | `--no-instrumented` | Skip the cold `xsht runtime-stats` runs and the allocation gate. Refused with `--update-baseline`. |
 | `--update-baseline` | Record this run's cold gate rows into the baseline file. Reviewed, never automatic; cold-only. |
-| `--native-kit-plan PATH` | Explicit opt-in to the admitted installed-kit rows (`xts-emit-project`, `xts-emit-tinyspy`, precompiled mode). No interpreter fallback. |
+| `--native-kit-plan PATH` | Explicit opt-in to the admitted installed-kit rows (`xts-emit-project`, `xts-emit-tinyspy`, `xts-transpile-tinyspy`, `xts-bundle-tinyspy`, precompiled mode). No interpreter fallback. |
 | `--json PATH` | Write the structured report (modes, per-mode host state, samples, medians, receipts, gates), e.g. under `.work/tmp/perf/`. |
 
 Exit status is 0 when all selected gates pass, on `--list`, on a clean
@@ -72,7 +72,7 @@ result also carries `mode`):
 | --- | --- | --- |
 | cold | Every child runs with `XSH_PREPARED_CACHE=off`: XSH prepares, checks, lowers and verifies the entry script in every process. | Every baseline field, including the `xsht runtime-stats` allocation counters from the separate instrumented run. |
 | warm | `XSH_PREPARED_CACHE` is a per-workload directory under `.work/tmp/perf/prepared-cache/<id>` and `XSH_PREPARED_CACHE_RECEIPT` is `.work/tmp/perf/receipts/<id>.jsonl` (absolute paths under the checkout scratch). A `lib_env` workload also gets `XTS_ENV_CACHE` under `.work/tmp/perf/env-cache/<id>`. | Exit status, stdout/stderr hashes and bytes, artifacts, inputs and commands against the same cold baseline rows. Allocations are not gated and no instrumented run is made (`instrumented: null`). |
-| precompiled | Explicit plan only: the admitted rows (`xts-emit-project`, `xts-emit-tinyspy`) run via the verified Buildlib installer and canonical XSH kit builder. Other rows remain unavailable. | Exact output, status, input and artifact baseline; independent same-kit interpreter parity; positive named XTS native dispatch in all three verified proof modes. An invalid or failed explicit kit fails closed. |
+| precompiled | Explicit plan only: the admitted rows (`xts-emit-project`, `xts-emit-tinyspy`, `xts-transpile-tinyspy`, `xts-bundle-tinyspy`) run via the verified Buildlib installer and canonical XSH kit builder, and their artifact roots are compared against the interpreter output. Other rows remain unavailable. | Exact output, status, input and artifact baseline; independent same-kit interpreter parity; positive named XTS native dispatch in all three verified proof modes. An invalid or failed explicit kit fails closed. |
 
 With no mode flag only cold runs, so the default invocation is unchanged. With
 more than one mode selected (for example `--modes cold,warm` or `--mode all`)
