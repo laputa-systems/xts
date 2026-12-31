@@ -136,6 +136,13 @@ unchanged rebuild, both direct run timings, and package and binary identities;
 plain measured rounds are separate from diagnostic runs. No performance
 threshold, release promotion or default switch is implied by this row.
 
+Running the same command with `--modes cold,warm,precompiled` gates the row in
+all three execution modes in one pass (cold and warm on the interpreter,
+precompiled via the kit), which is the regression sweep for a new XSH release.
+The measured interpreter-vs-native table on R and the receipts are in
+[docs/roadmap.md](../../docs/roadmap.md#native-execution-on-r--interpreter-vs-precompiled-2026-12-31)
+and [receipts/native-r](receipts/native-r/README.md).
+
 ### Warm prepared cache and receipts
 
 Before a warm workload's warmup the driver removes

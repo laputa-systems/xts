@@ -1,0 +1,10 @@
+# Native-execution receipts on R (x86_64 Linux, threadripper)
+
+Receipts for the native-vs-interpreter table in [docs/roadmap.md](../../../../docs/roadmap.md#native-execution-on-r--interpreter-vs-precompiled-2026-12-31) and the full-mode gate sweep.
+
+- `xts-emit-project.json`, `xts-emit-tinyspy.json`, `xts-transpile-tinyspy.json`, `xts-bundle-tinyspy.json`, `stuff-worker-transpile.json`, `stuff-dashboard-transpile.json`, `voxl-bundles.json` — one `dev/perf/consumers.xsh --modes cold,warm,precompiled --workload <row> --native-kit-plan <plan> --json <file>` report per admitted row (5 rounds and 1 warmup per mode; host load in `host_before`/`host_after`). The precompiled row carries `native_evidence` (install, cold build, cold run, unchanged rebuild, diagnostics, package members); the installed kit cache was cleared before each row so `installation` is `publish`.
+- `bun-equiv-warm.json` — `dev/perf/xsh-bun-equivalent.xsh --bun bun-linux-x64-musl-1.5.0 --only warm --rounds 3 --rows <the seven rows> --json <file>` on the same host.
+
+Run identity: main `a6c04e3a64563fd7b942d43bc40a996596ebc676`, XSH R = `2df4dca7e2a9e27c3242062aef79462f9366a17a` (kit archive `71fee1c48cc269ecce9d3d21f6d307da95468acd27bd13e16f0d8cb03271e89a`, 111,213,264 B; manifest `ad6eab1a306a841b13d1b0b5dd4b621948015ff3e2e57a4ca94efe6e50cc0461`; envelope `be7d42e2e574bedfd6c2e5e4a72368e5d87449e11ca0cd18074e790f11303226`; translator `d0269be42a0ee7925ef8db6215793fb18d9768067003aae63ffb9b84dd37ab98`), buildlib `e0bbbd71e5cd40cd2f9ae8e6d2f4e126bd73233e`, Bun 1.5.0 `f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916` (145,268,096 B), pinned test image `oci.17166969.xyz/xsh/test@sha256:f06533e6ddd73826ee85c0aa19eee72bbebd63284a70bc22c5e2428c0b79f497`, interpreted columns on the kit's `bin/xsh` (R), `$R/stuff` at `2de6d5a96fddd3605aeab7b28277e227e6de7368`, `$R/voxl` at `0bc92e483bd36d24ff8afbfeaba975ffb7c12bf3`.
+
+These files are large because each carries the samples, artifacts and `native_evidence` (including dispatch lists) verbatim.
