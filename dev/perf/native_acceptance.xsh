@@ -1,4 +1,4 @@
-##! Explicit, opt-in consumer of the canonical native-kit path for the existing emit-project row.
+##! Explicit, opt-in consumer of the canonical native-kit path for the admitted emit rows.
 ##! The Buildlib installer and XSH builder remain the only acquisition/build implementations.
 
 use dev.perf.native_acceptance_receipts as receipts
@@ -62,9 +62,10 @@ proc equivalent(expected: Captured, actual: Captured, stderr: Bytes) {
   }
 }
 
-## Execute the canonical installer and builder, then the existing emit-project arguments.
+## Execute the canonical installer and builder, then run the row arguments in `argv`.
 ## Positive dispatch/phase controls precede plain timing; there is no fallback.
-export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int, warmup: Int) -> Result[Qualified, Error] {
+export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int, warmup: Int, argv: List[Str]) -> Result[Qualified, Error] {
+  guard !argv.is_empty() and (argv |> all . != "") else { fail "native acceptance requires the row arguments" }
   let plan_file = plan_path.resolve()?
   let plan_digest = hash.sha256(plan_file)?.hex()
   let plan = json.read(plan_file)?.require(receipts.Plan)?
@@ -108,7 +109,6 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   let binary = hash.sha256(output)?.hex()
   let first_receipt = receipts.check_build(first.stdout as Str, plan, source, output.display(), binary)?
   let run_env = [@env0, f"XSH_MODULE_PATH={xts_root}", f"TMPDIR={work}"]
-  let argv = ["emit", "tests/project"]
   let ordinary = launch([interpreter.display(), entry.display(), "--", @argv], run_env, xts_root, 180s)?
   guard ordinary.status == 0 else { fail "independent interpreter failed" }
   let direct = [output.display(), @argv]
