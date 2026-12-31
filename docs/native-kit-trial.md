@@ -25,6 +25,33 @@ Results:
 - Parity: kit `bin/xsh src/xts.xsh -- emit tests/project` vs `xts-native emit tests/project` — rc 0/0, stdout identical (560 B), stderr identical (empty).
 - Diagnostics (`XSH_NATIVE_TEST_DISPATCH=1`, `XSH_PREPARED_CACHE_RECEIPT`): trusted/full/oracle each rc 0, stdout identical to the interpreter, 68 valid `xsh-native-dispatch` lines (e.g. `/xts/src/checker/environment.xsh.empty` 251, `/xts/src/parser/parser.xsh.binary_diagnostic` 1032, `/xts/src/scanner/scanner.xsh.first` 349), no other stderr. Phases in all three modes: decode count 1 (~37 ms), structure count 1 (~6.7 ms), proof count 0, full count 1 (~393–420 ms) — the mode-specific proof routing needs the #1846 embedded-proof kit (R).
 
+## R qualification — XSH `2df4dca7e2…`, 2026-12-31 20:55–20:56 UTC, threadripper
+
+R is xsh master `2df4dca7e2a9e27c3242062aef79462f9366a17a` (after #1856, #1848 and #1868 merged at 20:29–20:40Z; the native-kit stack #1846 → #1850 → #1847 → #1848 → #1856 is all on it; the `release-2df4dca7e…` tag follows R's test run). The kit is workflow run 53035127136, artifact `xsh-native-kit-2df4dca7e2a9e27c3242062aef79462f9366a17a-x86_64-unknown-linux-musl-verification-53035127136-1`, producer `completed/success` at 20:53Z.
+
+Identity (downloaded from the run and re-hashed; matches `descriptor.json`, `pack.txt`, the manifest and the CoS/captain block):
+
+- runtime_revision `2df4dca7e2a9e27c3242062aef79462f9366a17a`; target `x86_64-unknown-linux-musl`; profile `verification`
+- toolchain_envelope `be7d42e2e574bedfd6c2e5e4a72368e5d87449e11ca0cd18074e790f11303226`
+- translator_sha256 `d0269be42a0ee7925ef8db6215793fb18d9768067003aae63ffb9b84dd37ab98` (`bin/native-lex`, 43,368,656 B)
+- manifest_sha256 `ad6eab1a306a841b13d1b0b5dd4b621948015ff3e2e57a4ca94efe6e50cc0461`, 616 members
+- archive_sha256 `71fee1c48cc269ecce9d3d21f6d307da95468acd27bd13e16f0d8cb03271e89a`, 111,213,264 B
+- producer_descriptor_sha256 `3026b030a1c35efc28b1dedbb8a7aaad00f4819cac14a2a1c0b6975d7e72c89e`
+- `xts_revision` `9ab396f108d7ba8083473231c46e6a1a6f76e5da` (main at qualification), `buildlib_revision` `e0bbbd71e5cd40cd2f9ae8e6d2f4e126bd73233e` (buildlib master, includes the #202/#203 merges `83de3dc`), `xsh_checkout` at R
+
+**Buildlib revision note.** The envelope records `buildlib=c15befa75a744f5b6f6e3b48de2b0691a8894096`, the 0.16.1 release commit, which predates #202/#203 and has no `native_kit` / `native_kit_install` modules; the first strict attempt with `BUILDLIB_REV=c15befa75…` failed at the installer (`canonical native kit installer failed`, consumers.xsh:1285). Setting `BUILDLIB_REV=e0bbbd71e…` (buildlib master, the merged #203 line) passes. The kit itself is built against the release commit; only the consumer's Buildlib checkout needs the merged modules.
+
+Result — `gate: ok`, consumer rc 0, stderr 0 B, 20:55:13–20:56:29Z (76 s), host load 8.86/9.12/10.79 → 7.35/8.67/10.51 (busy host; load recorded), output JSON 25,616 B:
+
+- `xts-emit-project: precompiled actual installed execution gate=ok rounds=3`; `precompiled: 1 workloads qualified; 0 workloads unavailable; 0 failed`; `differences: []`; `precompiled: {available: true, reason: "actual installed native proof and parity"}`.
+- Acquisition `hit`, installation `publish`: 8.56 s wall / 8.52 s cpu. Cold build: 28.11 s wall / 61.72 s cpu. Unchanged rebuild: 27.39 s wall / 63.16 s cpu. Cold run 98.50 ms, unchanged run 104.70 ms.
+- Binary `artifact_sha256` `d8bf875758aaaea7a9ae88fec84a66a3c7284769117a21f878bf17c5b962fc72` = sha256 of the built executable; `program_sha256` `966f07a2830abe27df16f7cebcd289331c14f85b1ce85ac2544f695b96943a70` = sha256 of `src/xts.xsh`.
+- Package members (`package_format: embedded-proof`): `compiled.rs` 1,158,080 B `e213e47838034164b99a0eb3674cba38148fa60b78089402a7d8b9a2c6b8ced4`, `image` 44,417,657 B `e97d3a88909f6754facf9ae94a983d425c2428821bd60e27945c04dc51f90f1b`, **`proof` 1,443,747 B `a1c788830f940b70a6ef8abf874c64a2fef7506c3806753f98bed343811618e6`**, `sources` 2,193,419 B `0047342855aa496228b3a564bcc12492b98ffd1d59572805477b24c33c19b243`.
+- Diagnostics (validated by `check_phases`): trusted 68 dispatch lines, phases decode 1 (42.8 ms), structure 1 (7.5 ms), **proof 1 (5.0 ms)**, full 0; full 68 lines, decode 1, structure 1, proof 0, **full 1 (459.0 ms)**; oracle 68 lines, decode 2, structure 2, proof 1 (4.9 ms), full 1 (454.8 ms) — the mode-specific proof routing works with the embedded proof.
+- Measured runs (3 after 1 warmup): exit 0, stdout 560 B sha256 `6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a` identical to the interpreter, stderr 0 B; wall median 100.6 ms (99.4–101.1 ms), cpu median 100.0 ms, max RSS 1,514,954,752 B.
+
+The `xts-emit-project` row is therefore native-qualified on R: opt-in `--mode precompiled --workload xts-emit-project --native-kit-plan <plan>` passes `qualify()` on the pinned OCI image with `xts` at `9ab396f1`, `xsh` at R and `buildlib` at `e0bbbd71e`. The evidence JSON (`strict-out.json`, 25,616 B) and `strict.out` were kept on sentry during the run; the identity block above is the durable record.
+
 ## Strict qualification for R
 
 R is the xsh master SHA after the native-kit stack merges (#1846 → #1850 → #1847 → #1848 → #1856; #1846 carries the embedded `proof` member bound to the revision via `XSH_SOURCE_REVISION`), with the `release-<R>` tag and a kit produced by the "Native runtime kit" workflow dispatched at `revision = R`. Its identity block (archive name, `archive_sha256`, `archive_size`, `manifest_sha256`, `envelope_sha256`, `translator_sha256`, producer descriptor) comes from the XSH captain. The host needs the pinned image (present on threadripper), forge and crabc extracted to the manifest's absolute paths, and clean checkouts of xts at the current main, xsh at R and buildlib at the merged master.
@@ -83,4 +110,4 @@ docker run --rm --platform linux/amd64 \
 
 (`container-gitconfig` holds `[safe]` / `directory = *`; `$R/xts/.work/tools/{xsh,xsht}` are the linux binaries from `release-72cf45b24`; `$R` is a gitignored scratch-root plus clean detached worktrees.)
 
-After the strict qualification passes, the next rows are admitted one PR each: `xts-emit-tinyspy` (then `xts-transpile-tinyspy`, `xts-bundle-tinyspy`), `stuff-worker-transpile` and `stuff-dashboard-transpile`, then `voxl-bundles`; the `xts-emit-project` special case in `dev/perf/consumers.xsh` generalises into a row map. No default switch and no tool-lock change beyond the pinned binaries.
+`xts-emit-project` is admitted on R — see the R qualification section above. The remaining rows are admitted one PR each: `xts-emit-tinyspy` (then `xts-transpile-tinyspy`, `xts-bundle-tinyspy`), `stuff-worker-transpile` and `stuff-dashboard-transpile`, then `voxl-bundles`; the `xts-emit-project` special case in `dev/perf/consumers.xsh` generalises into a row map. No default switch and no tool-lock change beyond the pinned binaries.
