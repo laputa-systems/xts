@@ -52,6 +52,19 @@ Result — `gate: ok`, consumer rc 0, stderr 0 B, 20:55:13–20:56:29Z (76 s), h
 
 The `xts-emit-project` row is therefore native-qualified on R: opt-in `--mode precompiled --workload xts-emit-project --native-kit-plan <plan>` passes `qualify()` on the pinned OCI image with `xts` at `9ab396f1`, `xsh` at R and `buildlib` at `e0bbbd71e`. The evidence JSON (`strict-out.json`, 25,616 B) and `strict.out` were kept on sentry during the run; the identity block above is the durable record.
 
+## Admitted rows on R
+
+The native-kit route admits rows through a map in `dev/perf/consumers.xsh`: row id → the arguments after `--`. `qualify()` takes that argv (it must be non-empty); consumers stages the row's inputs under `.work/tmp/perf/out/` and requires the workload's single step to equal `xsh src/xts.xsh -- <argv>` with no artifact root. Admitted rows:
+
+| row | argv | gate | rounds | wall median | cpu median | max RSS | stdout |
+|---|---|---|---:|---:|---:|---:|---|
+| `xts-emit-project` | `emit tests/project` | ok | 3 | 100.6 ms | 100.0 ms | 1,514,954,752 B | 560 B `6f799699…` |
+| `xts-emit-tinyspy` | `emit .work/tmp/perf/out/emit-tinyspy` | ok | 3 | 242.0 ms | 241.2 ms | 1,514,795,008 B | 7,486 B `bf24acf7…` |
+
+`xts-emit-tinyspy` qualified on R at `xts_revision` `2d550aabe537ba292a223d28a60ec86b253b8e0f` (the row-map commit) on 2026-12-31 21:05:36–21:06:51Z (75 s): gate=ok, exit 0, differences `[]`, stderr 0 B; samples 253.7 / 241.1 / 242.0 ms; acquisition hit, installation hit (0.77 s); cold build 26.36 s wall, unchanged rebuild 32.50 s wall, binary `d8bf8757…` (the same built program as the project row), `program_sha256` `966f07a2…`; 134 valid `xsh-native-dispatch` lines per mode (the project row records 68); phases trusted decode 1 (42.5 ms), structure 1 (8.0 ms), proof 1 (4.96 ms), full 0; full full 1 (458.9 ms); oracle decode 2, structure 2, proof 1, full 1. Host load 4.27/4.59/7.49 → 11.22/6.56/7.96. `xts-emit-project` re-ran with the generalised row map at the same xts revision (21:07:02–21:08:10Z): gate=ok, 68 dispatch lines.
+
+Next rows, one PR each: `xts-transpile-tinyspy`, `xts-bundle-tinyspy`, `stuff-worker-transpile`, `stuff-dashboard-transpile`, `voxl-bundles`. No default switch and no tool-lock change beyond the pinned binaries.
+
 ## Strict qualification for R
 
 R is the xsh master SHA after the native-kit stack merges (#1846 → #1850 → #1847 → #1848 → #1856; #1846 carries the embedded `proof` member bound to the revision via `XSH_SOURCE_REVISION`), with the `release-<R>` tag and a kit produced by the "Native runtime kit" workflow dispatched at `revision = R`. Its identity block (archive name, `archive_sha256`, `archive_size`, `manifest_sha256`, `envelope_sha256`, `translator_sha256`, producer descriptor) comes from the XSH captain. The host needs the pinned image (present on threadripper), forge and crabc extracted to the manifest's absolute paths, and clean checkouts of xts at the current main, xsh at R and buildlib at the merged master.
@@ -110,4 +123,4 @@ docker run --rm --platform linux/amd64 \
 
 (`container-gitconfig` holds `[safe]` / `directory = *`; `$R/xts/.work/tools/{xsh,xsht}` are the linux binaries from `release-72cf45b24`; `$R` is a gitignored scratch-root plus clean detached worktrees.)
 
-`xts-emit-project` is admitted on R — see the R qualification section above. The remaining rows are admitted one PR each: `xts-emit-tinyspy` (then `xts-transpile-tinyspy`, `xts-bundle-tinyspy`), `stuff-worker-transpile` and `stuff-dashboard-transpile`, then `voxl-bundles`; the `xts-emit-project` special case in `dev/perf/consumers.xsh` generalises into a row map. No default switch and no tool-lock change beyond the pinned binaries.
+`xts-emit-project` and `xts-emit-tinyspy` are admitted on R through the row map — see the Admitted rows on R section above. The remaining rows are admitted one PR each: `xts-transpile-tinyspy`, `xts-bundle-tinyspy`, `stuff-worker-transpile`, `stuff-dashboard-transpile`, then `voxl-bundles`. No default switch and no tool-lock change beyond the pinned binaries.
