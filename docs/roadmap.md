@@ -33,6 +33,7 @@
 
 **Unit 41 — native-vs-interpreter measurement and full-mode sweep on R.** All seven rows ran `dev/perf/consumers.xsh --modes cold,warm,precompiled --workload <row> --native-kit-plan <plan>` on threadripper (pinned test image; 5 rounds + 1 warmup per mode; host load 0.8–6.9 recorded per receipt). Every row gates `cold=ok warm=ok precompiled=ok` with no differences (identical stdout and artifacts in all three modes). Precompiled warm is faster than warm interpreted on every row (1.09×–1.73×); the first run after a fresh install (`publish`) equals the warm median because the binary carries its embedded proof; one-time costs are install 6.6–8.7 s and cold build 22.0–37.8 s. Against Bun 1.5.0 (same host, `xsh-bun-equivalent.xsh --only warm`) the native warm runs are still 81–1,185 ms behind Bun's 1–8 ms. Receipts in [dev/perf/receipts/native-r](../dev/perf/receipts/native-r/README.md), table below.
 
+**Unit 42 — precompiled-warm profiling on R and parser lookahead guards.** Profiled the precompiled warm binary on threadripper with `perf` (cpu-clock) and the embedded phase receipts for `xts-emit-project` and `voxl-bundles` (section below, "Where the precompiled warm run spends its time on R"). `xts-emit-project`'s 82 ms is ~86% XSH startup verification (decode 40.5–41.9 ms, structure 8.0–8.7 ms, proof 5.0–5.3 ms, blake3 7.6%); only ~14% is the script. `voxl-bundles` is ~33% XSH verification (397 ms) and ~33% the interpreted-execution engine (404 ms; `lowered_value_fits` 126 ms), plus sema/syntax/symbol 134 ms and allocator/drop 81 ms; the compiled functions are leaves worth 3.8 ms/row. First slice from that read: `src/parser/parser.xsh` `expression()` guarded seven lookahead probes (`await_follows`, `async_function_follows`, `async_arrow_follows`, `generic_arrow_follows`, `yield_follows`, `operator_text("<")`) with the token condition each predicate tests first, so the probe runs only when it can succeed. Before/after on the same host (threadripper, interleaved A/B, load 2.7–4.7; 30+16 project runs, 6+8 voxl rows; baseline binary `c5dd3793…` vs branch binary): `voxl-bundles` 1,211.3 → 1,152.6 ms (0.9515) and 1,206.7 → 1,157.8 ms (0.9595), −4.9% / −4.1%; `xts-emit-project` neutral (1.0035 / 1.0101); stdout and artifacts byte-identical. Full-mode gate at the branch (`--modes cold,warm,precompiled`, 1 round + 1 warmup, pinned image, R plan): all seven rows `cold=ok warm=ok precompiled=ok`, `differences: []`. Held-out differential seeds 20–26 unchanged against the established counts (799, 793, 800, 796, 799, 800, 800 of 800).
 **Next step.** Native execution is admitted on all seven rows and measured against the interpreter (section below); the full-mode sweep (`--modes cold,warm,precompiled`) is the regression gate to rerun on each new XSH release. Remaining gap to Bun is the native run itself (81–1,185 ms per row); the ladder targets stay at 50 ms (emit-project, emit-tinyspy 100, voxl 500). Interpreter perf resumes on the emit-row warm path (printer `expression_code`/`emit_lines`, then names/linking) or the round-66 decision.
 
 **Hosts and tooling.** sentry is the only macOS host (m1-max retired, its XTS checkout removed); threadripper is the x86_64 Linux host for the container campaigns (pinned test image, forge and crabc staged under `~/native-trial-28e065`). Integrate a branch with `.work/bin/integrate <branch> <worktree>` (foreground, timeout 1800); harnesses run as `xsh dev/external/<name>-types.xsh -- ABS_TSC`; locked gates are `dev/corpus/climb check` and `climb score --update`; scratch lives in `.work/tmp/<lane>/`; the commit hook admits only feat|fix|perf|refactor|docs|test|build|ci|chore|revert.
@@ -286,6 +287,43 @@ One-time precompiled costs per row (fresh install, cold build, unchanged rebuild
 **Full-mode gate sweep.** Every row and mode was gated against `dev/perf/consumers.baseline.jsonl` in the same run: `cold=ok warm=ok precompiled=ok`, `differences: []` for all 21 row×mode cells; the cold gate also compared the instrumented `xsht runtime-stats` allocation counts/bytes via the pinned xsht (72cf45b24). The single command above is the regression gate for a future XSH release: it exits 1 on any difference.
 
 **Read.** Native execution is now the fast path on all seven rows: precompiled warm is 9% (emit-project) to 42% (stuff-worker) faster than warm interpreted on the same R interpreter, and it avoids the multi-second interpreted cold path entirely (4.9–21.8 s per invocation when XSH has to prepare and verify the script). The remaining gap to Bun is the native run itself: 81–1,185 ms per row against Bun 1.5.0's 1–8 ms on the same host, so the near-term ladder targets (50 ms emit-project, 100 ms emit-tinyspy, 500 ms voxl) are still 1.6–2.4× away — the remaining cost sits in XTS's own pass (library loading, checker lower/verify, emit) now that interpreter preparation is removed. Receipts and Bun report: [dev/perf/receipts/native-r](../dev/perf/receipts/native-r/README.md).
+
+### Where the precompiled warm run spends its time on R · 2026-12-31
+
+Profiled on threadripper (x86_64 Linux, load 2–5) the precompiled warm binary built from main `a6c04e3a` with the canonical kit builder (R = `2df4dca7e2`, kit archive `71fee1c4…`; binary `c5dd3793…`, 91,690,312 B). Two sources per row: `perf record -e cpu-clock` (user-space samples, symbolized with `perf report`, 40 runs of `emit tests/project` at 8 kHz and 3×4 `bundle-library --iife` steps for voxl at 6 kHz), and the embedded phase receipts (`XSH_PREPARED_CACHE_RECEIPT`).
+
+**Phase receipts per process** (embedded proof; same for every step): decode 39.8–41.9 ms, structure 8.0–8.7 ms, proof 5.0–5.3 ms, full 0.
+
+**`xts-emit-project` — 82 ms wall / 71 ms cpu per process.**
+
+| share | ms | component |
+| ---: | ---: | --- |
+| 73.7% | 52.4 | XSH `indexed::full::*` startup verification (image codec decode 34.5%, schemes/schema 11.5%, structure verify 9.8%, hand_over 3.6%, other 2.0%) |
+| 7.8% | 5.5 | blake3 |
+| 4.5% | 3.2 | XSH sema/syntax/symbol tables |
+| 3.1% | 2.2 | hash maps (`RuntimeBindingIdentity` lookups) |
+| 3.0% | 2.1 | interpreted execution of the script |
+| 3.4% | 2.4 | allocator, drop glue |
+| 0.05% | 0.04 | compiled XTS functions |
+
+Top symbols: image-codec field decoders (`FullSchemeSchemaExpectation::take` 8.7%, `FullTag::payload_shape` 7.0%, `FullSchemeSchemaChild::take` 4.8%, `PayloadScan::shape` 3.9%, `PayloadWalk::shape` 3.5%, `slot_words` 3.5%), `blake3_hash_many_avx512` 7.6%.
+
+**`voxl-bundles` — 1,193 ms wall / 1,215 ms cpu per row (four processes).**
+
+| share | ms | component |
+| ---: | ---: | --- |
+| 32.7% | 397 | XSH `indexed::full::*` verification per process (`SlotWalk::shape` 82, `ExprView::decode_variant` 36, `FullTag::payload_shape` 33, `FullSchemeSchemaExpectation` 24, `slot_words` 21, `StmtView` 14) |
+| 33.3% | 404 | interpreted-execution engine for the non-compiled tree (`lowered_value_fits` 126, `eval_expr` 30, `eval_indexed_expr_inner` 23, `step` 19, `run_immediate_rows` 17, `continue_value` 13) |
+| 11.1% | 134 | XSH sema/syntax/symbol (`BTreeMap<Name,Type>` iteration 87, `has_unsigned_constraint` 16, `compare_with_dynamic` 8) |
+| 7.5% | 92 | XSH runtime values (`LoweredValue::clone` 28, `may_own_below` 16, `lowered_record_field` 4) |
+| 4.4% | 53 | allocator and memcpy |
+| 4.0% | 49 | type checks (`SemanticFit::fits` 12, `value_matches_type_with_contract_paths` 11, `element_fits` 10) |
+| 2.3% | 28 | drop glue |
+| 0.3% | 3.8 | compiled XTS functions (`scan` 0.9, `word_at` 0.7, `punct_at` 0.5, `operator_text` 0.3) |
+
+The interpreter profile (`xsht profile`, pinned `72cf45b24` pair) shows the script work the native run spreads across those runtime buckets: parser 61.2%, scanner 25.0%, emit 8.6% (`expression` 324 ms, `scan` 210, `function_statement` 75, `punct_at` 62, `parse_as` 53, `word_at` 42, `expression_code` 29, `expect` 28, `name_token` 28, `operator_text` 28, `expression_names` 27; 1,522 ms exclusive total). The native translator compiles leaf helpers only (`scan`, `punct_at`, `word_at`, `expect`, `name_token`, `operator_text`, `literal_type`, `locate`, `identifier`, `exact_word`, `spelled`, `trivia_follows`, `async_function_follows`, `current_scopes`; 68 dispatch lines for project, 566 for voxl); the recursive parser and emitter frames run interpreted, so each call into a compiled leaf and each interpreted call pays the runtime's parameter validation (`lowered_value_fits` walks a `Cursor` record).
+
+**Read.** `xts-emit-project`'s 82 ms is almost entirely XSH's own verify/decode at startup — the script is ~14%. `voxl-bundles` is half XSH startup verification (397 ms) and half tree walking through the interpreter: engine + sema + type checks (~587 ms) plus allocator and drop (~140 ms), with nearly all of XTS's own code interpreted. The ladder therefore lives on the XSH side for project (decode ~41 ms exceeds the 50 ms target alone) and on compiled coverage or boundary-cost on the XSH side plus reduced interpreted work on the XTS side for voxl.
 
 ### Transition: checker qualification and performance · 2026-12-26
 

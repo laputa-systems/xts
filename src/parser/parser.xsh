@@ -5719,7 +5719,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if bang.text == "!" and truthy_void(operand.value, s) {
       s = postpone(s, written.start, operand.cursor.previous_end, "TS1345", "An expression of type 'void' cannot be tested for truthiness.")
     }
-  } else if await_follows(s) {
+  } else if s.kind == .Word and s.text == "await" and await_follows(s) {
     let keyword = s
     let after = scanner.scan(s)
     if after.kind == .End or after.text in [")", "]", "}", ",", ";", ":"] {
@@ -6103,7 +6103,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       value = .ClassExpression(expressed.name, model.ClassImplementation(exported: false, default_export: false, type_parameters: expressed.declaration.type_parameters, base: expressed.declaration.base, elements: expressed.declaration.elements, decorators: decorated.decorators, heritage: expressed.declaration.heritage))
       s = expect(note_class_decorators(expressed.cursor, decorated, expressed.name, expressed.declaration.elements), "}")
     }
-  } else if s.text == "function" or async_function_follows(s) {
+  } else if s.text == "function" or (s.text == "async" and async_function_follows(s)) {
     let asynchronous = s.text == "async"
     if asynchronous { s = expect(s, "async") }
     s = expect(s, "function")
@@ -6135,7 +6135,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       s = reject(s, false)
     }
-  } else if minimum == 0 and async_arrow_follows(s, annotated) {
+  } else if minimum == 0 and s.kind == .Word and s.text == "async" and async_arrow_follows(s, annotated) {
     s = expect(s, "async")
     if s.text in ["(", "<"] {
       let opening = s
@@ -6156,17 +6156,17 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = single.cursor
       arrow_done = true
     }
-  } else if minimum == 0 and ((s.text == "(" and arrow_follows(s, annotated)) or generic_arrow_follows(s, annotated)) {
+  } else if minimum == 0 and ((s.text == "(" and arrow_follows(s, annotated)) or (s.text == "<" and generic_arrow_follows(s, annotated))) {
     let arrow = function_value(s, .ArrowForm, "", depth + 1, annotated:)
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
     arrow_done = true
-  } else if s.kind == .Word and minimum == 0 and identifier(s.text) and !yield_follows(s) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
+  } else if s.kind == .Word and minimum == 0 and identifier(s.text) and (s.text != "yield" or !yield_follows(s)) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
     let single = parameter_arrow(s, depth, false, annotated)
     value = .FunctionExpression(single.value)
     s = single.cursor
     arrow_done = true
-  } else if minimum == 0 and yield_follows(s) {
+  } else if minimum == 0 and s.text == "yield" and yield_follows(s) {
     let keyword = if exact_word(s) { s } else { escaped_keyword(s) }
     let after = scanner.scan(keyword)
     s = after
@@ -6259,7 +6259,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     } else {
       s = fail_token(keyword, "TS1109", "Expression expected.")
     }
-  } else if operator_text(s) == "<" and !callee {
+  } else if s.text == "<" and operator_text(s) == "<" and !callee {
     if minimum == decorator_precedence and !s.source.name.ends_with(".tsx") {
       s = fail_span(s, s.start, s.end, "TS1109", "Expression expected.")
       value = .ReadName("")
