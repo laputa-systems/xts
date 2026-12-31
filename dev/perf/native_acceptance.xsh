@@ -86,10 +86,41 @@ proc equivalent(expected: Captured, actual: Captured, stderr: Bytes) {
   }
 }
 
-## Execute the canonical installer and builder, then run the row arguments in `argv`.
+# Run one executable over the row's argument list (one or more steps), accumulating output and time.
+proc run_steps(exe: List[Str], argvs: List[List[Str]], environment: List[Str], cwd: Path, timeout: Duration) -> Result[Captured, Error] {
+  var status = 0
+  var stdout: Bytes = bytes.from_text("")
+  var stderr: Bytes = bytes.from_text("")
+  var wall = 0
+  var cpu = 0
+  var rss = 0
+  for step in argvs {
+    let one = launch([@exe, @step], environment, cwd, timeout)?
+    if status == 0 and one.status != 0 { status = one.status }
+    stdout = bytes.concat([stdout, one.stdout])
+    stderr = bytes.concat([stderr, one.stderr])
+    wall += one.wall_ns
+    cpu += one.cpu_ns
+    if one.max_rss_bytes > rss { rss = one.max_rss_bytes }
+  }
+  Ok(Captured(status:, stdout:, stderr:, wall_ns: wall, cpu_ns: cpu, max_rss_bytes: rss))
+}
+
+pure add_phases(left: receipts.Phases, right: receipts.Phases) -> receipts.Phases {
+  receipts.Phases(
+    decode: receipts.Phase(count: left.decode.count + right.decode.count, ns: left.decode.ns + right.decode.ns),
+    structure: receipts.Phase(count: left.structure.count + right.structure.count, ns: left.structure.ns + right.structure.ns),
+    proof: receipts.Phase(count: left.proof.count + right.proof.count, ns: left.proof.ns + right.proof.ns),
+    full: receipts.Phase(count: left.full.count + right.full.count, ns: left.full.ns + right.full.ns))
+}
+
+## Execute the canonical installer and builder, then run the row's steps (`argvs`, each a list of arguments after `--`).
 ## Positive dispatch/phase controls precede plain timing; there is no fallback.
-export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int, warmup: Int, argv: List[Str], artifact_root: Str) -> Result[Qualified, Error] {
-  guard !argv.is_empty() and (argv |> all . != "") else { fail "native acceptance requires the row arguments" }
+export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int, warmup: Int, argvs: List[List[Str]], artifact_root: Str) -> Result[Qualified, Error] {
+  guard !argvs.is_empty() else { fail "native acceptance requires the row steps" }
+  for step in argvs {
+    guard !step.is_empty() and (step |> all . != "") else { fail "native acceptance requires non-empty row arguments" }
+  }
   let has_artifacts = artifact_root != ""
   guard !has_artifacts or (!artifact_root.starts_with("/") and !(".." in artifact_root.split("/"))) else { fail "artifact root must be relative and inside the checkout" }
   let art = xts_root / (if has_artifacts { artifact_root } else { "." })
@@ -137,12 +168,12 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   let first_receipt = receipts.check_build(first.stdout as Str, plan, source, output.display(), binary)?
   let run_env = [@env0, f"XSH_MODULE_PATH={xts_root}", f"TMPDIR={work}"]
   if has_artifacts { reset_artifacts(art) }
-  let ordinary = launch([interpreter.display(), entry.display(), "--", @argv], run_env, xts_root, 180s)?
+  let ordinary = run_steps([interpreter.display(), entry.display(), "--"], argvs, run_env, xts_root, 180s)?
   guard ordinary.status == 0 else { fail "independent interpreter failed" }
   let artifacts: List[ArtifactDigest] = if has_artifacts { list_artifacts(art)? } else { [] }
-  let direct = [output.display(), @argv]
+  let direct = [output.display()]
   if has_artifacts { reset_artifacts(art) }
-  let cold_run = launch(direct, run_env, xts_root, 180s)?
+  let cold_run = run_steps(direct, argvs, run_env, xts_root, 180s)?
   equivalent(ordinary, cold_run, cold_run.stderr)
   if has_artifacts { same_artifacts(artifacts, art) }
   let rebuilt = launch(builder, build_env, xsh_root, 900s)?
@@ -150,35 +181,47 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   let rebuilt_receipt = receipts.check_build(rebuilt.stdout as Str, plan, source, output.display(), binary)?
   guard rebuilt_receipt.package_members == first_receipt.package_members else { fail "unchanged rebuild changed package" }
   if has_artifacts { reset_artifacts(art) }
-  let unchanged_run = launch(direct, run_env, xts_root, 180s)?
+  let unchanged_run = run_steps(direct, argvs, run_env, xts_root, 180s)?
   equivalent(ordinary, unchanged_run, unchanged_run.stderr)
   if has_artifacts { same_artifacts(artifacts, art) }
   let diagnostics: List[Diagnostic] = collect {
     for mode in ["trusted", "full", "oracle"] {
-      let prepared = fp"{work}/{mode}.json"
-      let diagnostic_env = [@run_env, "XSH_NATIVE_TEST_DISPATCH=1", f"XSH_PREPARED_CACHE_RECEIPT={prepared}",
-        if mode == "full" { "XSH_PREPARED_CACHE_VERIFY=full" } else { "XSH_PREPARED_CACHE_VERIFY=" },
-        if mode == "oracle" { "XSH_PREPARED_CACHE_ORACLE=1" } else { "XSH_PREPARED_CACHE_ORACLE=" }]
       if has_artifacts { reset_artifacts(art) }
-      let observed = launch(direct, diagnostic_env, xts_root, 180s)?
-      let split = receipts.split_dispatch(observed.stderr, f"{xts_root}/src")?
-      equivalent(ordinary, observed, split.stderr)
+      var status = 0
+      var stdout: Bytes = bytes.from_text("")
+      var kept = bytes.from_text("")
+      var dispatch = []
+      var phases: receipts.Phases = {decode: {count: 0, ns: 0}, structure: {count: 0, ns: 0}, proof: {count: 0, ns: 0}, full: {count: 0, ns: 0}}
+      for index in range(argvs.len()) {
+        let prepared = if argvs.len() == 1 { fp"{work}/{mode}.json" } else { fp"{work}/{mode}-{index}.json" }
+        let diagnostic_env = [@run_env, "XSH_NATIVE_TEST_DISPATCH=1", f"XSH_PREPARED_CACHE_RECEIPT={prepared}",
+          if mode == "full" { "XSH_PREPARED_CACHE_VERIFY=full" } else { "XSH_PREPARED_CACHE_VERIFY=" },
+          if mode == "oracle" { "XSH_PREPARED_CACHE_ORACLE=1" } else { "XSH_PREPARED_CACHE_ORACLE=" }]
+        let observed = launch([output.display(), @argvs[index]], diagnostic_env, xts_root, 180s)?
+        let split = receipts.split_dispatch(observed.stderr, f"{xts_root}/src")?
+        if status == 0 and observed.status != 0 { status = observed.status }
+        stdout = bytes.concat([stdout, observed.stdout])
+        kept = bytes.concat([kept, split.stderr])
+        dispatch += split.dispatch
+        let phase = json.read(prepared)?.require(Prepared)?.phases
+        receipts.check_phases(mode, phase)
+        phases = add_phases(phases, phase)
+      }
+      equivalent(ordinary, Captured(status:, stdout:, stderr: kept, wall_ns: 0, cpu_ns: 0, max_rss_bytes: 0), kept)
       if has_artifacts { same_artifacts(artifacts, art) }
-      let phase = json.read(prepared)?.require(Prepared)?.phases
-      receipts.check_phases(mode, phase)
-      yield Diagnostic(mode, split.dispatch, phase)
+      yield Diagnostic(mode, dispatch, phases)
     }
   }
   for _ in range(warmup) {
     if has_artifacts { reset_artifacts(art) }
-    let measured = launch(direct, run_env, xts_root, 180s)?
+    let measured = run_steps(direct, argvs, run_env, xts_root, 180s)?
     equivalent(ordinary, measured, measured.stderr)
     if has_artifacts { same_artifacts(artifacts, art) }
   }
   let runs: List[Captured] = collect {
     for _ in range(count) {
       if has_artifacts { reset_artifacts(art) }
-      let measured = launch(direct, run_env, xts_root, 180s)?
+      let measured = run_steps(direct, argvs, run_env, xts_root, 180s)?
       equivalent(ordinary, measured, measured.stderr)
       if has_artifacts { same_artifacts(artifacts, art) }
       yield measured
