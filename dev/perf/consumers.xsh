@@ -154,6 +154,10 @@ const no_native_plan = "no explicit verified native-kit plan supplied"
 const native_rows: Map[List[Str]] = {
   "xts-emit-project": ["emit", "tests/project"],
   "xts-emit-tinyspy": ["emit", ".work/tmp/perf/out/emit-tinyspy"],
+  "xts-transpile-tinyspy": ["transpile", "tests/external/tinyspy", ".work/tmp/perf/out/tinyspy",
+    "src/constants.ts", "src/index.ts", "src/internal.ts", "src/restoreAll.ts", "src/spy.ts", "src/spyOn.ts",
+    "src/utils.ts", "test/class.test.ts", "test/index.test.ts", "test/mod/mod.test.ts", "test/mod/mod.ts", "test/mod/other.ts"],
+  "xts-bundle-tinyspy": ["bundle-library", "tests/external/tinyspy", "src/index.ts", ".work/tmp/perf/out/tinyspy/tinyspy.mjs"],
 }
 const perf_root = p".work/tmp/perf"
 const out_root = p".work/tmp/perf/out"
@@ -1177,7 +1181,7 @@ let selected_modes = chosen_modes(want_cold or no_mode, want_warm, want_precompi
 let mode_names = [mode_name(mode) for mode in selected_modes]
 
 guard native_plan == "" or ("precompiled" in mode_names and ([id for id in native_rows.keys() if selected_workload(id, selected)] |> any { . != "" })) else {
-  print "--native-kit-plan requires precompiled mode and an admitted native row (xts-emit-project, xts-emit-tinyspy)"
+  print "--native-kit-plan requires precompiled mode and an admitted native row (xts-emit-project, xts-emit-tinyspy, xts-transpile-tinyspy, xts-bundle-tinyspy)"
   exit 2
 }
 
@@ -1278,8 +1282,7 @@ for mode in selected_modes {
     if mode == .Precompiled {
       if native_plan != "" and workload.id in native_rows {
         let argv = native_rows[workload.id]
-        guard workload.steps.len() == 1 and workload.steps[0].argv == ["xsh", "src/xts.xsh", "--", @argv]
-          and workload.artifact_root == "" else { eprint "native acceptance row contract changed"; exit 3 }
+        guard workload.steps.len() == 1 and workload.steps[0].argv == ["xsh", "src/xts.xsh", "--", @argv] else { eprint "native acceptance row contract changed"; exit 3 }
         guard workload.id in baseline else { eprint "native acceptance requires the existing baseline row"; exit 3 }
         let inputs = input_hashes(workload.inputs, prefixes)?
         let expected = baseline[workload.id]
@@ -1295,11 +1298,11 @@ for mode in selected_modes {
           target.parent().mkdir()
           target.write(fp"{item.from}".read_bytes()?)
         }
-        let qualified = native_acceptance.qualify(fp"{native_plan}", root, xsh_tool.resolve()?, rounds, warmup, argv)?
+        let qualified = native_acceptance.qualify(fp"{native_plan}", root, xsh_tool.resolve()?, rounds, warmup, argv, workload.artifact_root)?
         let samples: List[Sample] = [Sample(wall_ns: arm.wall_ns, cpu_ns: arm.cpu_ns, max_rss_bytes: arm.max_rss_bytes, receipt: null) for arm in qualified.runs]
         let first = qualified.runs[0]
         let reference = output_of(workload, Round(exit_status: first.status, stdout_text: first.stdout as Str,
-          stderr_text: first.stderr as Str, artifacts: [], wall_ns: first.wall_ns, cpu_ns: first.cpu_ns, max_rss_bytes: first.max_rss_bytes))?
+          stderr_text: first.stderr as Str, artifacts: qualified.artifacts, wall_ns: first.wall_ns, cpu_ns: first.cpu_ns, max_rss_bytes: first.max_rss_bytes))?
         let actual = Gate(id: workload.id, commands: [step.argv for step in workload.steps], inputs: input_hashes(workload.inputs, prefixes)?,
           ...reference, alloc_count: null, alloc_bytes: null)
         let differences = compare_gate(expected, actual, false, false)

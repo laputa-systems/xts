@@ -54,16 +54,20 @@ The `xts-emit-project` row is therefore native-qualified on R: opt-in `--mode pr
 
 ## Admitted rows on R
 
-The native-kit route admits rows through a map in `dev/perf/consumers.xsh`: row id → the arguments after `--`. `qualify()` takes that argv (it must be non-empty); consumers stages the row's inputs under `.work/tmp/perf/out/` and requires the workload's single step to equal `xsh src/xts.xsh -- <argv>` with no artifact root. Admitted rows:
+The native-kit route admits rows through a map in `dev/perf/consumers.xsh`: row id → the arguments after `--`. `qualify()` takes that argv (it must be non-empty) and the row's artifact root; for a row with an artifact root the directory is cleared before every interpreter and native run, the interpreter's produced files (name, sha256, bytes) are listed, every native run must reproduce the same artifacts, and the list feeds the gate comparison. Consumers stages the row's inputs under `.work/tmp/perf/out/` and requires the workload's single step to equal `xsh src/xts.xsh -- <argv>`. Admitted rows:
 
 | row | argv | gate | rounds | wall median | cpu median | max RSS | stdout |
 |---|---|---|---:|---:|---:|---:|---|
 | `xts-emit-project` | `emit tests/project` | ok | 3 | 100.6 ms | 100.0 ms | 1,514,954,752 B | 560 B `6f799699…` |
 | `xts-emit-tinyspy` | `emit .work/tmp/perf/out/emit-tinyspy` | ok | 3 | 242.0 ms | 241.2 ms | 1,514,795,008 B | 7,486 B `bf24acf7…` |
+| `xts-transpile-tinyspy` | `transpile tests/external/tinyspy .work/tmp/perf/out/tinyspy src/constants.ts … test/mod/other.ts` | ok | 3 | 482.9 ms | 481.8 ms | 1,513,181,184 B | 3 B `a1fb50e6…`, 12 artifacts |
+| `xts-bundle-tinyspy` | `bundle-library tests/external/tinyspy src/index.ts .work/tmp/perf/out/tinyspy/tinyspy.mjs` | ok | 3 | 238.8 ms | 238.1 ms | 1,514,176,512 B | 2 B `4355a46b…`, 1 artifact |
 
 `xts-emit-tinyspy` qualified on R at `xts_revision` `2d550aabe537ba292a223d28a60ec86b253b8e0f` (the row-map commit) on 2026-12-31 21:05:36–21:06:51Z (75 s): gate=ok, exit 0, differences `[]`, stderr 0 B; samples 253.7 / 241.1 / 242.0 ms; acquisition hit, installation hit (0.77 s); cold build 26.36 s wall, unchanged rebuild 32.50 s wall, binary `d8bf8757…` (the same built program as the project row), `program_sha256` `966f07a2…`; 134 valid `xsh-native-dispatch` lines per mode (the project row records 68); phases trusted decode 1 (42.5 ms), structure 1 (8.0 ms), proof 1 (4.96 ms), full 0; full full 1 (458.9 ms); oracle decode 2, structure 2, proof 1, full 1. Host load 4.27/4.59/7.49 → 11.22/6.56/7.96. `xts-emit-project` re-ran with the generalised row map at the same xts revision (21:07:02–21:08:10Z): gate=ok, 68 dispatch lines.
 
-Next rows, one PR each: `xts-transpile-tinyspy`, `xts-bundle-tinyspy`, `stuff-worker-transpile`, `stuff-dashboard-transpile`, `voxl-bundles`. No default switch and no tool-lock change beyond the pinned binaries.
+`xts-transpile-tinyspy` and `xts-bundle-tinyspy` qualified on R at `xts_revision` `e3046b43c87f1edbbf773928a16291f1895c9573` (the artifact-root commit) on 2026-12-31 21:21:38–21:22:45Z and 21:22:50–21:23:51Z: gate=ok, exit 0, differences `[]`, stderr 0 B. Transpile: samples 482.4 / 483.4 / 482.9 ms; 12 artifacts identical to the baseline (src/constants.js 43 B `058f32f7…` … test/mod/other.js); 157 valid dispatch lines per mode; phases trusted decode 1 (36.9 ms), structure 1 (6.7 ms), proof 1 (4.26 ms), full 0; full full 1 (381.1 ms); oracle decode 2, structure 2, proof 1, full 1; acquisition hit, installation hit (1.08 s), cold build 25.62 s, unchanged rebuild 24.94 s, binary `d8bf8757…`; load 6.06/8.10/8.32 → 5.90/7.62/8.14. Bundle: samples 238.1 / 241.0 / 238.8 ms; 1 artifact `tinyspy.mjs` 5,254 B `68e54d8f…`; 144 dispatch lines per mode; phases trusted decode 1 (36.7 ms), structure 1 (7.2 ms), proof 1 (4.19 ms), full 0; full full 1 (405.5 ms); oracle both; acquisition hit, installation hit (0.46 s), cold build 24.59 s, unchanged rebuild 23.96 s; load 6.34/7.65/8.14 → 6.33/7.36/8.01.
+
+Next rows, one PR each: `stuff-worker-transpile`, `stuff-dashboard-transpile`, `voxl-bundles`. No default switch and no tool-lock change beyond the pinned binaries.
 
 ## Strict qualification for R
 
@@ -123,4 +127,4 @@ docker run --rm --platform linux/amd64 \
 
 (`container-gitconfig` holds `[safe]` / `directory = *`; `$R/xts/.work/tools/{xsh,xsht}` are the linux binaries from `release-72cf45b24`; `$R` is a gitignored scratch-root plus clean detached worktrees.)
 
-`xts-emit-project` and `xts-emit-tinyspy` are admitted on R through the row map — see the Admitted rows on R section above. The remaining rows are admitted one PR each: `xts-transpile-tinyspy`, `xts-bundle-tinyspy`, `stuff-worker-transpile`, `stuff-dashboard-transpile`, then `voxl-bundles`. No default switch and no tool-lock change beyond the pinned binaries.
+`xts-emit-project`, `xts-emit-tinyspy`, `xts-transpile-tinyspy` and `xts-bundle-tinyspy` are admitted on R through the row map — see the Admitted rows on R section above. The remaining rows are admitted one PR each: `stuff-worker-transpile`, `stuff-dashboard-transpile`, then `voxl-bundles`. No default switch and no tool-lock change beyond the pinned binaries.

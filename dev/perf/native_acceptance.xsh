@@ -9,6 +9,8 @@ type Prepared = {phases: receipts.Phases}
 export type Captured = {status: Int, stdout: Bytes, stderr: Bytes, wall_ns: Int, cpu_ns: Int, max_rss_bytes: Int}
 ## Positive observed dispatch and exact proof phases on one installed binary.
 export type Diagnostic = {mode: Str, dispatch: List[Str], phases: receipts.Phases}
+## One produced output file: its name relative to the row's artifact root, SHA-256 and size.
+export type ArtifactDigest = {name: Str, sha256: Str, bytes: Int}
 ## Acquisition, build, and execution are measured separately, never a synthetic speedup.
 export type Evidence = {
   identity: receipts.Identity, buildlib_revision: Str, xts_revision: Str, archive_sha256: Str, manifest_sha256: Str,
@@ -18,7 +20,7 @@ export type Evidence = {
   artifact_sha256: Str, program_sha256: Str, package_members: List[receipts.Member], diagnostics: List[Diagnostic],
 }
 ## Observed direct native runs, with separate qualification evidence.
-export type Qualified = {runs: List[Captured], evidence: Evidence}
+export type Qualified = {runs: List[Captured], artifacts: List[ArtifactDigest], evidence: Evidence}
 
 # A tiny adapter generated into owned scratch: this avoids an unresolved static
 # import in ordinary XTS CI before the new Buildlib module is distributed.
@@ -34,6 +36,28 @@ print (json.encode({path: installed.path.display(), identity: installed.identity
   manifest_sha256: installed.manifest_sha256, acquisition: installed.acquisition, installation: installed.installation})?)
 """
 
+
+proc list_artifacts(root: Path) -> Result[List[ArtifactDigest], Error] {
+  let files = root.glob("**/*")?
+  Ok(collect {
+    for file in files {
+      if file.is_file() ?? false {
+        let data = file.read_bytes()?
+        let rel = file.strip_prefix(root)?
+        yield ArtifactDigest(name: f"{rel}", sha256: data.sha256().hex(), bytes: data.len())
+      }
+    }
+  })
+}
+
+proc reset_artifacts(art: Path) {
+  art.remove()
+  art.mkdir()
+}
+
+proc same_artifacts(expected: List[ArtifactDigest], art: Path) {
+  guard list_artifacts(art)? == expected else { fail "installed native execution artifacts differ from the independent interpreter" }
+}
 
 proc launch(argv: List[Str], environment: List[Str], cwd: Path, timeout: Duration) -> Result[Captured, Error] {
   let command = (environment + argv).require(NonEmpty[Str])?
@@ -64,8 +88,11 @@ proc equivalent(expected: Captured, actual: Captured, stderr: Bytes) {
 
 ## Execute the canonical installer and builder, then run the row arguments in `argv`.
 ## Positive dispatch/phase controls precede plain timing; there is no fallback.
-export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int, warmup: Int, argv: List[Str]) -> Result[Qualified, Error] {
+export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int, warmup: Int, argv: List[Str], artifact_root: Str) -> Result[Qualified, Error] {
   guard !argv.is_empty() and (argv |> all . != "") else { fail "native acceptance requires the row arguments" }
+  let has_artifacts = artifact_root != ""
+  guard !has_artifacts or (!artifact_root.starts_with("/") and !(".." in artifact_root.split("/"))) else { fail "artifact root must be relative and inside the checkout" }
+  let art = xts_root / (if has_artifacts { artifact_root } else { "." })
   let plan_file = plan_path.resolve()?
   let plan_digest = hash.sha256(plan_file)?.hex()
   let plan = json.read(plan_file)?.require(receipts.Plan)?
@@ -109,39 +136,51 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   let binary = hash.sha256(output)?.hex()
   let first_receipt = receipts.check_build(first.stdout as Str, plan, source, output.display(), binary)?
   let run_env = [@env0, f"XSH_MODULE_PATH={xts_root}", f"TMPDIR={work}"]
+  if has_artifacts { reset_artifacts(art) }
   let ordinary = launch([interpreter.display(), entry.display(), "--", @argv], run_env, xts_root, 180s)?
   guard ordinary.status == 0 else { fail "independent interpreter failed" }
+  let artifacts: List[ArtifactDigest] = if has_artifacts { list_artifacts(art)? } else { [] }
   let direct = [output.display(), @argv]
+  if has_artifacts { reset_artifacts(art) }
   let cold_run = launch(direct, run_env, xts_root, 180s)?
   equivalent(ordinary, cold_run, cold_run.stderr)
+  if has_artifacts { same_artifacts(artifacts, art) }
   let rebuilt = launch(builder, build_env, xsh_root, 900s)?
   guard rebuilt.status == 0 and output.resolve()? == output and output.executable() and hash.sha256(output)?.hex() == binary else { fail "unchanged rebuild failed or changed executable" }
   let rebuilt_receipt = receipts.check_build(rebuilt.stdout as Str, plan, source, output.display(), binary)?
   guard rebuilt_receipt.package_members == first_receipt.package_members else { fail "unchanged rebuild changed package" }
+  if has_artifacts { reset_artifacts(art) }
   let unchanged_run = launch(direct, run_env, xts_root, 180s)?
   equivalent(ordinary, unchanged_run, unchanged_run.stderr)
+  if has_artifacts { same_artifacts(artifacts, art) }
   let diagnostics: List[Diagnostic] = collect {
     for mode in ["trusted", "full", "oracle"] {
       let prepared = fp"{work}/{mode}.json"
       let diagnostic_env = [@run_env, "XSH_NATIVE_TEST_DISPATCH=1", f"XSH_PREPARED_CACHE_RECEIPT={prepared}",
         if mode == "full" { "XSH_PREPARED_CACHE_VERIFY=full" } else { "XSH_PREPARED_CACHE_VERIFY=" },
         if mode == "oracle" { "XSH_PREPARED_CACHE_ORACLE=1" } else { "XSH_PREPARED_CACHE_ORACLE=" }]
+      if has_artifacts { reset_artifacts(art) }
       let observed = launch(direct, diagnostic_env, xts_root, 180s)?
       let split = receipts.split_dispatch(observed.stderr, f"{xts_root}/src")?
       equivalent(ordinary, observed, split.stderr)
+      if has_artifacts { same_artifacts(artifacts, art) }
       let phase = json.read(prepared)?.require(Prepared)?.phases
       receipts.check_phases(mode, phase)
       yield Diagnostic(mode, split.dispatch, phase)
     }
   }
   for _ in range(warmup) {
+    if has_artifacts { reset_artifacts(art) }
     let measured = launch(direct, run_env, xts_root, 180s)?
     equivalent(ordinary, measured, measured.stderr)
+    if has_artifacts { same_artifacts(artifacts, art) }
   }
   let runs: List[Captured] = collect {
     for _ in range(count) {
+      if has_artifacts { reset_artifacts(art) }
       let measured = launch(direct, run_env, xts_root, 180s)?
       equivalent(ordinary, measured, measured.stderr)
+      if has_artifacts { same_artifacts(artifacts, art) }
       yield measured
     }
   }
@@ -150,7 +189,7 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   exact_checkout(xts_root, plan.xts_revision, env0)
   exact_checkout(xsh_root, id.runtime_revision, env0)
   exact_checkout(buildlib, plan.buildlib_revision, env0)
-  Qualified(runs, Evidence(identity: id, buildlib_revision: plan.buildlib_revision,
+  Qualified(runs:, artifacts:, evidence: Evidence(identity: id, buildlib_revision: plan.buildlib_revision,
     xts_revision: plan.xts_revision, archive_sha256: receipt.archive_sha256, manifest_sha256: receipt.manifest_sha256,
     acquisition: receipt.acquisition, installation: receipt.installation, acquire_install_wall_ns: installed.wall_ns,
     acquire_install_cpu_ns: installed.cpu_ns, cold_build_wall_ns: first.wall_ns, cold_build_cpu_ns: first.cpu_ns,
