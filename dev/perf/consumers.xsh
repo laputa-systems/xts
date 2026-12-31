@@ -150,6 +150,11 @@ type Report = {
 }
 
 const no_native_plan = "no explicit verified native-kit plan supplied"
+## Rows admitted to the installed native-kit route: row id -> the arguments after `--`.
+const native_rows: Map[List[Str]] = {
+  "xts-emit-project": ["emit", "tests/project"],
+  "xts-emit-tinyspy": ["emit", ".work/tmp/perf/out/emit-tinyspy"],
+}
 const perf_root = p".work/tmp/perf"
 const out_root = p".work/tmp/perf/out"
 const reports_root = p".work/tmp/perf/reports"
@@ -1171,8 +1176,8 @@ let no_mode = !want_cold and !want_warm and !want_precompiled
 let selected_modes = chosen_modes(want_cold or no_mode, want_warm, want_precompiled)
 let mode_names = [mode_name(mode) for mode in selected_modes]
 
-guard native_plan == "" or ("precompiled" in mode_names and selected_workload("xts-emit-project", selected)) else {
-  print "--native-kit-plan requires precompiled mode and the xts-emit-project row"
+guard native_plan == "" or ("precompiled" in mode_names and ([id for id in native_rows.keys() if selected_workload(id, selected)] |> any { . != "" })) else {
+  print "--native-kit-plan requires precompiled mode and an admitted native row (xts-emit-project, xts-emit-tinyspy)"
   exit 2
 }
 
@@ -1271,9 +1276,10 @@ for mode in selected_modes {
       continue
     }
     if mode == .Precompiled {
-      if native_plan != "" and workload.id == "xts-emit-project" {
-        guard workload.steps.len() == 1 and workload.steps[0].argv == ["xsh", "src/xts.xsh", "--", "emit", "tests/project"]
-          and workload.artifact_root == "" and workload.stage.is_empty() else { eprint "native acceptance row contract changed"; exit 3 }
+      if native_plan != "" and workload.id in native_rows {
+        let argv = native_rows[workload.id]
+        guard workload.steps.len() == 1 and workload.steps[0].argv == ["xsh", "src/xts.xsh", "--", @argv]
+          and workload.artifact_root == "" else { eprint "native acceptance row contract changed"; exit 3 }
         guard workload.id in baseline else { eprint "native acceptance requires the existing baseline row"; exit 3 }
         let inputs = input_hashes(workload.inputs, prefixes)?
         let expected = baseline[workload.id]
@@ -1282,7 +1288,14 @@ for mode in selected_modes {
           exit 3
         }
         let rounds = if rounds_override > 0 { rounds_override } else { 5 }
-        let qualified = native_acceptance.qualify(fp"{native_plan}", root, xsh_tool.resolve()?, rounds, warmup)?
+        out_root.remove()
+        out_root.mkdir()
+        for item in workload.stage {
+          let target = fp"{item.to}"
+          target.parent().mkdir()
+          target.write(fp"{item.from}".read_bytes()?)
+        }
+        let qualified = native_acceptance.qualify(fp"{native_plan}", root, xsh_tool.resolve()?, rounds, warmup, argv)?
         let samples: List[Sample] = [Sample(wall_ns: arm.wall_ns, cpu_ns: arm.cpu_ns, max_rss_bytes: arm.max_rss_bytes, receipt: null) for arm in qualified.runs]
         let first = qualified.runs[0]
         let reference = output_of(workload, Round(exit_status: first.status, stdout_text: first.stdout as Str,
