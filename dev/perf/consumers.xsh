@@ -158,6 +158,11 @@ const native_rows: Map[List[Str]] = {
     "src/constants.ts", "src/index.ts", "src/internal.ts", "src/restoreAll.ts", "src/spy.ts", "src/spyOn.ts",
     "src/utils.ts", "test/class.test.ts", "test/index.test.ts", "test/mod/mod.test.ts", "test/mod/mod.ts", "test/mod/other.ts"],
   "xts-bundle-tinyspy": ["bundle-library", "tests/external/tinyspy", "src/index.ts", ".work/tmp/perf/out/tinyspy/tinyspy.mjs"],
+  "stuff-worker-transpile": ["transpile", "--rewriteRelativeImportExtensions", "../stuff/crates/stuff-worker",
+    ".work/tmp/perf/out/stuff-worker", "entry.ts", "src/coordinator.ts", "src/gateway.ts", "src/runtime-types.ts",
+    "src/s3.ts", "src/sigv4.ts", "src/telemetry.ts"],
+  "stuff-dashboard-transpile": ["transpile", "--script", "../stuff/repomod/dependencies/assets",
+    ".work/tmp/perf/out/dashboard", "app.ts", "search.ts", "weight.ts", "atlas.ts"],
 }
 const perf_root = p".work/tmp/perf"
 const out_root = p".work/tmp/perf/out"
@@ -1181,7 +1186,7 @@ let selected_modes = chosen_modes(want_cold or no_mode, want_warm, want_precompi
 let mode_names = [mode_name(mode) for mode in selected_modes]
 
 guard native_plan == "" or ("precompiled" in mode_names and ([id for id in native_rows.keys() if selected_workload(id, selected)] |> any { . != "" })) else {
-  print "--native-kit-plan requires precompiled mode and an admitted native row (xts-emit-project, xts-emit-tinyspy, xts-transpile-tinyspy, xts-bundle-tinyspy)"
+  print "--native-kit-plan requires precompiled mode and an admitted native row (xts-emit-project, xts-emit-tinyspy, xts-transpile-tinyspy, xts-bundle-tinyspy, stuff-worker-transpile, stuff-dashboard-transpile)"
   exit 2
 }
 
