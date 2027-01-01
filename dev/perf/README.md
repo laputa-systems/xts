@@ -448,7 +448,14 @@ and is refused together with `--update-baseline`.
   than cold between hosts; cold remains the end-to-end consumer number.
 - On Linux, `Status.usage()` counts the interpreter's own resident memory against
   the child, so small workloads report a floor near the parent's RSS. Compare
-  RSS on the same host and tool pair.
+  RSS on the same host and tool pair. A forked child's `ru_maxrss` keeps the
+  parent's resident set at fork even after `execve` (a parent with VmRSS 614 MB
+  yields `/bin/true` reporting 614 MB; macOS reports the child's own 1.1 MiB).
+  This harness imports checker/environment_cache, whose preparation peaks about
+  1.29 GB live, so every Linux child reports that inherited RSS (the ~1.45 GB
+  `max_rss_bytes` in the native gate receipts) rather than its own use. The
+  native run itself measures 83.7 MB on macOS (34.5 MB mapped executable
+  including the 23.93 MB embedded image plus 41 MB malloc).
 - Allocation figures come from `xsht runtime-stats` `execution` counters only;
   prep/parse/lower allocations in `construction` and `controller` are not part
   of the gate.
