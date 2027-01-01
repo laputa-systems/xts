@@ -1,0 +1,573 @@
+{
+  "schema": "xts-native-consumer-qualification-v1",
+  "status": "verified-scoped-actual-consumer",
+  "scope": {
+    "plan_contract": "legacy-v1",
+    "selected_precompiled_rows": 7,
+    "canonical_rounds_per_row": 3,
+    "canonical_warmup": 1,
+    "step_subjects": 10,
+    "actual_step_processes": 50,
+    "actual_step_exit_status": 0,
+    "actual_proof_mode_processes": 30,
+    "proof_modes": [
+      "trusted",
+      "full",
+      "oracle"
+    ],
+    "same_kit_interpreter_output_and_artifact_parity": true,
+    "per_step_named_dispatch_parity": true,
+    "baseline_whole_row_parity": true,
+    "output_size_v1_qualified": false,
+    "new_native_rows_admitted": 0,
+    "default_execution_changed": false,
+    "release_or_deployment_authority": false,
+    "performance_ratio_claim": false,
+    "installed_general_ratchets_qualified": false
+  },
+  "run": {
+    "pr": "https://github.com/laputa-systems/xsh/pull/1906",
+    "head_revision": "830a274169f97762ee9ea16c215d9eb1edf00423",
+    "caller_revision": "4a99b9f445cbc9c255012dbf3b6b45a14a461e9a",
+    "consumer_run_id": 53075167937,
+    "consumer_run_attempt": 1,
+    "consumer_run_url": "https://github.com/laputa-systems/xsh/actions/runs/53075167937",
+    "xts_job_id": 164351678690,
+    "xts_job_url": "https://github.com/laputa-systems/xsh/actions/runs/53075167937/job/164351678690",
+    "xts_job_conclusion": "success",
+    "installed_ratchets_job_id": 164351678402,
+    "installed_ratchets_job_conclusion": "failure",
+    "overall_test_conclusion": "failure"
+  },
+  "pins": {
+    "runtime_revision": "8303f25fb8bbb90a7e740ec895511c4a959f67ad",
+    "target": "x86_64-unknown-linux-musl",
+    "profile": "verification",
+    "xts_revision": "5cf0778f6bb60b5e48bb7b48a11bc748e6b7178e",
+    "xts_bootstrap_revision": "72cf45b24b4dbb02ef9ff7f34cef86637dbacdd2",
+    "buildlib_revision": "e0bbbd71e5cd40cd2f9ae8e6d2f4e126bd73233e",
+    "stuff_revision": "2de6d5a96fddd3605aeab7b28277e227e6de7368",
+    "voxl_revision": "0bc92e483bd36d24ff8afbfeaba975ffb7c12bf3",
+    "baseline_sha256": "c1c3cda7c54501a124061f3b26d10799f771516a1098f9e48e5858a39d80ac51",
+    "container_image": "oci.17166969.xyz/xsh/test@sha256:f06533e6ddd73826ee85c0aa19eee72bbebd63284a70bc22c5e2428c0b79f497",
+    "producer_run_id": 53071049990,
+    "producer_run_attempt": 1,
+    "producer_run_url": "https://github.com/laputa-systems/xsh/actions/runs/53071049990",
+    "kit_artifact_id": 18374435768,
+    "kit_zip_bytes": 111580320,
+    "kit_zip_sha256": "3961cece313ddfb847b1d882757b65cb12794fb6d0f1f4d29dde835bd540e206",
+    "archive_bytes": 111386856,
+    "archive_sha256": "4a210fcb1f2aeebc2429358033d264330e3b14b85a8f0d397bbd5ca137965e72",
+    "manifest_sha256": "04e64adfcfadebc5f470526576627f02942d8921023d487014f5f3c1723dbb4f",
+    "envelope_sha256": "f44d12bd29a963834fed63c9e8c06cd0ea66fbc9654f327418baba29043743e8",
+    "translator_sha256": "7fcc8a7f0775725acdc1041c57a854ec87fe7ebc1ef659ed1b849eb89d974378",
+    "descriptor_sha256": "6ee7b7a6898d6e6673ca9fdb6e7f548e51fe07b4f436a0001f0f8ddac4d07028",
+    "producer_receipt_artifact_id": 18374172222,
+    "producer_receipt_zip_bytes": 99473,
+    "producer_receipt_zip_sha256": "4a21e445e2d9fa57b2e483266af80c6a810242956b94b796d8f078c39ee226a0"
+  },
+  "evidence": {
+    "receipt_artifact": {
+      "id": 18375703517,
+      "url": "https://github.com/laputa-systems/xsh/actions/runs/53075167937/artifacts/18375703517",
+      "zip_bytes": 1028690,
+      "zip_sha256": "ee649fb01e72a288c6a09c5f6eebde875e5fc89ad6d6484e87dc6b6df06b937a",
+      "zip_entries": 494
+    },
+    "audit_binary_artifact": {
+      "id": 18376770658,
+      "url": "https://github.com/laputa-systems/xsh/actions/runs/53075167937/artifacts/18376770658",
+      "zip_bytes": 25668762,
+      "zip_sha256": "535a8aa3c3a3b126fa81cebe6d4008d7b1a0a6afc87bed550bd4201c72aecfec",
+      "binary_bytes": 67734864,
+      "binary_sha256": "c73bf9464ec8eebadad7b027da09178daceaae2a053d5a65fd1db4046a52c81e",
+      "host_original_mode": "0755",
+      "host_export_mode": "0400",
+      "independently_rehashed": true,
+      "independent_execution": false,
+      "observed_bytes_not_output_size_contract": true
+    },
+    "offline_verifier": {
+      "status": 0,
+      "stdout_sha256": "422307884a3c85cea16e2af8bcc9908ad9de2616a7a653f526d4953ff72579ff",
+      "stderr_bytes": 0,
+      "independently_rehashed_archive_bytes": false,
+      "host_observed_archive_identity": true
+    },
+    "canonical_report": {
+      "bytes": 342707,
+      "sha256": "d9687363f2120cb47c3708989bfa499d02e2aa6330422575f19f695faf234cb7"
+    },
+    "step_inventory": {
+      "files": 461,
+      "zero_byte_files": 71,
+      "hosted_directories": 165,
+      "bytes": 2743917,
+      "sha256": "775f2e34a0ec87ff087aa1397e5f2eca9a44086dc36bd9929338a35dcb523bd6",
+      "step_summary_sha256": "3b1f55df65013324b7c361d5d334edb509712791fc178ff14dd6be936c6155dd"
+    },
+    "source_before_after_sha256": "aac1acee7b7cd6750ac5887209941b5d069d750737e459a0e2a9230ae27eb911",
+    "actual_build_cold_and_unchanged": {
+      "rustc_units_per_build": 1,
+      "package_format": "embedded-proof",
+      "same_actual_binary_sha256": "c73bf9464ec8eebadad7b027da09178daceaae2a053d5a65fd1db4046a52c81e",
+      "same_four_members_across_canonical_and_audit": true,
+      "package_members": [
+        {
+          "name": "compiled.rs",
+          "bytes": 1140314,
+          "sha256": "e42af766a2b385cff6d5c8622ec45aeb9188f09a211ce8ae3f1af041af3303bc"
+        },
+        {
+          "name": "sources",
+          "bytes": 2192980,
+          "sha256": "b3213d53e45986f7ade374c8cabd451861712cae5d2e989f05781e4d07e1a054"
+        },
+        {
+          "name": "image",
+          "bytes": 20232545,
+          "sha256": "902dc9686391d7b1cd926315886a042c4044cb143249f643e6c8a137fe89860e"
+        },
+        {
+          "name": "proof",
+          "bytes": 1443065,
+          "sha256": "8d7d0e6512f08205e26c314167a723c4fd4442d19c73ba633e8e49d17da44da9"
+        }
+      ]
+    }
+  },
+  "timing_scope": {
+    "kind": "descriptive-single-hosted-run-not-a-perf-ratchet",
+    "combined_artifact_transfer_wall_ns": 5622041798,
+    "archive_cache_seed_ns": 156978468
+  },
+  "rows": [
+    {
+      "id": "xts-emit-project",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "publish",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 34953950471,
+        "unchanged_rebuild_wall_ns": 34817993089,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 1,
+              "full": 0,
+              "proof": 1,
+              "structure": 1
+            },
+            "dispatch_count": 68
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 1,
+              "full": 1,
+              "proof": 0,
+              "structure": 1
+            },
+            "dispatch_count": 68
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 2,
+              "full": 1,
+              "proof": 1,
+              "structure": 2
+            },
+            "dispatch_count": 68
+          }
+        ],
+        "cold_run_wall_ns": 101653841,
+        "unchanged_run_wall_ns": 114350485
+      },
+      "stdout": {
+        "bytes": 560,
+        "sha256": "6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 0,
+      "samples_wall_ns": [
+        95869078,
+        99891016,
+        96883088
+      ]
+    },
+    {
+      "id": "xts-emit-tinyspy",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "hit",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 35282779802,
+        "unchanged_rebuild_wall_ns": 35041880163,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 1,
+              "full": 0,
+              "proof": 1,
+              "structure": 1
+            },
+            "dispatch_count": 134
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 1,
+              "full": 1,
+              "proof": 0,
+              "structure": 1
+            },
+            "dispatch_count": 134
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 2,
+              "full": 1,
+              "proof": 1,
+              "structure": 2
+            },
+            "dispatch_count": 134
+          }
+        ],
+        "cold_run_wall_ns": 307934747,
+        "unchanged_run_wall_ns": 313541589
+      },
+      "stdout": {
+        "bytes": 7486,
+        "sha256": "bf24acf7834b91c4ab24e0e0b714aeddcb2805403641c1e2793117762a1d3826"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 0,
+      "samples_wall_ns": [
+        302906139,
+        303861652,
+        296873246
+      ]
+    },
+    {
+      "id": "xts-transpile-tinyspy",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "hit",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 34886893112,
+        "unchanged_rebuild_wall_ns": 35376365585,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 1,
+              "full": 0,
+              "proof": 1,
+              "structure": 1
+            },
+            "dispatch_count": 157
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 1,
+              "full": 1,
+              "proof": 0,
+              "structure": 1
+            },
+            "dispatch_count": 157
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 2,
+              "full": 1,
+              "proof": 1,
+              "structure": 2
+            },
+            "dispatch_count": 157
+          }
+        ],
+        "cold_run_wall_ns": 728790064,
+        "unchanged_run_wall_ns": 731835626
+      },
+      "stdout": {
+        "bytes": 3,
+        "sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 12,
+      "samples_wall_ns": [
+        711898412,
+        719821423,
+        743883764
+      ]
+    },
+    {
+      "id": "xts-bundle-tinyspy",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "hit",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 35111886265,
+        "unchanged_rebuild_wall_ns": 35523829380,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 1,
+              "full": 0,
+              "proof": 1,
+              "structure": 1
+            },
+            "dispatch_count": 144
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 1,
+              "full": 1,
+              "proof": 0,
+              "structure": 1
+            },
+            "dispatch_count": 144
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 2,
+              "full": 1,
+              "proof": 1,
+              "structure": 2
+            },
+            "dispatch_count": 144
+          }
+        ],
+        "cold_run_wall_ns": 324568861,
+        "unchanged_run_wall_ns": 322775400
+      },
+      "stdout": {
+        "bytes": 2,
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 1,
+      "samples_wall_ns": [
+        358799257,
+        365588379,
+        333589970
+      ]
+    },
+    {
+      "id": "stuff-worker-transpile",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "hit",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 35263874227,
+        "unchanged_rebuild_wall_ns": 35459524845,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 1,
+              "full": 0,
+              "proof": 1,
+              "structure": 1
+            },
+            "dispatch_count": 171
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 1,
+              "full": 1,
+              "proof": 0,
+              "structure": 1
+            },
+            "dispatch_count": 171
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 2,
+              "full": 1,
+              "proof": 1,
+              "structure": 2
+            },
+            "dispatch_count": 171
+          }
+        ],
+        "cold_run_wall_ns": 1280928825,
+        "unchanged_run_wall_ns": 1300227352
+      },
+      "stdout": {
+        "bytes": 2,
+        "sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 7,
+      "samples_wall_ns": [
+        1272156201,
+        1301210444,
+        1297199856
+      ]
+    },
+    {
+      "id": "stuff-dashboard-transpile",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "hit",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 35375594987,
+        "unchanged_rebuild_wall_ns": 35046971706,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 1,
+              "full": 0,
+              "proof": 1,
+              "structure": 1
+            },
+            "dispatch_count": 130
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 1,
+              "full": 1,
+              "proof": 0,
+              "structure": 1
+            },
+            "dispatch_count": 130
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 2,
+              "full": 1,
+              "proof": 1,
+              "structure": 2
+            },
+            "dispatch_count": 130
+          }
+        ],
+        "cold_run_wall_ns": 1193878474,
+        "unchanged_run_wall_ns": 1199805263
+      },
+      "stdout": {
+        "bytes": 2,
+        "sha256": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 4,
+      "samples_wall_ns": [
+        1186631541,
+        1197186459,
+        1201394638
+      ]
+    },
+    {
+      "id": "voxl-bundles",
+      "gate": "ok",
+      "rounds": 3,
+      "exit_status": 0,
+      "differences": [],
+      "native_evidence": {
+        "installation": "hit",
+        "acquisition": "hit",
+        "cold_build_wall_ns": 34831913720,
+        "unchanged_rebuild_wall_ns": 35088683767,
+        "proof_modes": [
+          {
+            "mode": "trusted",
+            "counts": {
+              "decode": 4,
+              "full": 0,
+              "proof": 4,
+              "structure": 4
+            },
+            "dispatch_count": 566
+          },
+          {
+            "mode": "full",
+            "counts": {
+              "decode": 4,
+              "full": 4,
+              "proof": 0,
+              "structure": 4
+            },
+            "dispatch_count": 566
+          },
+          {
+            "mode": "oracle",
+            "counts": {
+              "decode": 8,
+              "full": 4,
+              "proof": 4,
+              "structure": 8
+            },
+            "dispatch_count": 566
+          }
+        ],
+        "cold_run_wall_ns": 1760924565,
+        "unchanged_run_wall_ns": 1773448757
+      },
+      "stdout": {
+        "bytes": 8,
+        "sha256": "a0db8280e47040bfa328b02b87c122e236c9e04571ae34dffbe91f1f8cb05bb4"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "artifact_count": 4,
+      "samples_wall_ns": [
+        1755184546,
+        1764193416,
+        1769165599
+      ]
+    }
+  ]
+}
