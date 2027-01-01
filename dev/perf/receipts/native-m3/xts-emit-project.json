@@ -1,0 +1,586 @@
+{
+  "host_after": {
+    "hostname": "97c24a6a7014",
+    "load_fifteen": 15.00439453125,
+    "load_five": 13.8720703125,
+    "load_one": 6.98046875,
+    "machine": "x86_64",
+    "release": "7.3.9-0-stable",
+    "sysname": "Linux",
+    "uptime_seconds": 1112725
+  },
+  "host_before": {
+    "hostname": "97c24a6a7014",
+    "load_fifteen": 15.7119140625,
+    "load_five": 15.9609375,
+    "load_one": 8.7412109375,
+    "machine": "x86_64",
+    "release": "7.3.9-0-stable",
+    "sysname": "Linux",
+    "uptime_seconds": 1112650
+  },
+  "modes": [
+    "cold",
+    "warm",
+    "precompiled"
+  ],
+  "results": [
+    {
+      "mode": "cold",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 4737297000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-project",
+          "instrumented": {
+            "alloc_bytes": 2819811,
+            "alloc_count": 10548,
+            "cpu_time_ns": 5151893397,
+            "wall_time_ns": 5156983982
+          },
+          "lib": null,
+          "max_rss_bytes": 1550577664,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 3,
+          "samples": [
+            {
+              "cpu_ns": 4733673000,
+              "max_rss_bytes": 1550274560,
+              "receipt": null,
+              "wall_ns": 4736261711
+            },
+            {
+              "cpu_ns": 4737297000,
+              "max_rss_bytes": 1549971456,
+              "receipt": null,
+              "wall_ns": 4737205748
+            },
+            {
+              "cpu_ns": 4834667000,
+              "max_rss_bytes": 1550577664,
+              "receipt": null,
+              "wall_ns": 4846805651
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 560,
+          "stdout_sha256": "6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a",
+          "wall_ns_max": 4846805651,
+          "wall_ns_median": 4737205748,
+          "wall_ns_min": 4736261711
+        }
+      ]
+    },
+    {
+      "mode": "warm",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 54580000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-project",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1519390720,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 6735330,
+            "full_count": 0,
+            "full_ns": 0,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "trusted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 1,
+            "proof_ns": 4233268,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4590298
+          },
+          "rounds": 3,
+          "samples": [
+            {
+              "cpu_ns": 456263000,
+              "max_rss_bytes": 1519390720,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 7467604,
+                "full_count": 1,
+                "full_ns": 383721059,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4886461
+              },
+              "wall_ns": 457992874
+            },
+            {
+              "cpu_ns": 54580000,
+              "max_rss_bytes": 1519390720,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 7219512,
+                "full_count": 0,
+                "full_ns": 0,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "trusted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 1,
+                "proof_ns": 4554139,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4657235
+              },
+              "wall_ns": 56467014
+            },
+            {
+              "cpu_ns": 52129000,
+              "max_rss_bytes": 1519390720,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 6735330,
+                "full_count": 0,
+                "full_ns": 0,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "trusted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 1,
+                "proof_ns": 4233268,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4590298
+              },
+              "wall_ns": 52572010
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 560,
+          "stdout_sha256": "6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a",
+          "wall_ns_max": 457992874,
+          "wall_ns_median": 56467014,
+          "wall_ns_min": 52572010
+        }
+      ]
+    },
+    {
+      "mode": "precompiled",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 53490000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-project",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1519390720,
+          "mode": "precompiled",
+          "native_evidence": {
+            "acquire_install_cpu_ns": 7632329000,
+            "acquire_install_wall_ns": 7648051792,
+            "acquisition": "hit",
+            "archive_sha256": "1aaab82ad31312d08242ad0dff57bd406ce0c153019b7388d942d1efbba55267",
+            "artifact_sha256": "2c7de9046db6e3a75a5881df0bd996dc85a9be71e14c0a04cb9e3526d919dc64",
+            "buildlib_revision": "e0bbbd71e5cd40cd2f9ae8e6d2f4e126bd73233e",
+            "cold_build_cpu_ns": 50685755000,
+            "cold_build_wall_ns": 14949597074,
+            "cold_run_cpu_ns": 50771000,
+            "cold_run_wall_ns": 51116400,
+            "diagnostics": [
+              {
+                "dispatch": [
+                  "/home/josh/native-trial-28e065/xts/src/checker/environment.xsh.empty",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.binary_diagnostic",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.first",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.word_at",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.self_references",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.declaration_file",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.module_element_modifier",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.async_declaration_modifier",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.punct_at",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.ambient_source",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.expect",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.import_phase",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.expect_token",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.string_export_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.identifier",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.reserved_use",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.trailing_comma",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_slow",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.space_byte",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.word_start_byte",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.punct_start",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_string",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.declared_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.name_token",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_number",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_number_fragment",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.digit",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.identifier_start_at",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.all_digits",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.narrow_annotation",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.reference_annotation",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.current_scopes",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.end_at",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.has_module_syntax",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.keyword_at",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.identifier_byte",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_named_key_deferred",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_class_decorators",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_typeof_satisfies",
+                  "/home/josh/native-trial-28e065/xts/src/project/program.xsh.ambient_file_names",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.note_binding",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.type_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.initializer_equals",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.property_modifier_ahead",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.this_modifier_ahead",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.this_modifier_word",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.strict_parameter",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.pop_type_params",
+                  "/home/josh/native-trial-28e065/xts/src/checker/environment_cache.xsh.empty_declarations",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.resolved",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.path_of",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.literal_of",
+                  "/home/josh/native-trial-28e065/xts/src/emit/lowering.xsh.aliased",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.meaning_rank",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.script",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_factory_config",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_leading_comments",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_entity_root",
+                  "/home/josh/native-trial-28e065/xts/src/emit/lowering.xsh.may_declare",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.line_starts",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.has_module_syntax",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.binding_text",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.locate_lines",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.boundary",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.vlq",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.line_breaks"
+                ],
+                "mode": "trusted",
+                "phases": {
+                  "decode": {
+                    "count": 1,
+                    "ns": 8540647
+                  },
+                  "full": {
+                    "count": 0,
+                    "ns": 0
+                  },
+                  "proof": {
+                    "count": 1,
+                    "ns": 4307590
+                  },
+                  "structure": {
+                    "count": 1,
+                    "ns": 6667712
+                  }
+                }
+              },
+              {
+                "dispatch": [
+                  "/home/josh/native-trial-28e065/xts/src/checker/environment.xsh.empty",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.binary_diagnostic",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.first",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.word_at",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.self_references",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.declaration_file",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.module_element_modifier",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.async_declaration_modifier",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.punct_at",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.ambient_source",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.expect",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.import_phase",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.expect_token",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.string_export_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.identifier",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.reserved_use",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.trailing_comma",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_slow",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.space_byte",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.word_start_byte",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.punct_start",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_string",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.declared_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.name_token",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_number",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_number_fragment",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.digit",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.identifier_start_at",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.all_digits",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.narrow_annotation",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.reference_annotation",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.current_scopes",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.end_at",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.has_module_syntax",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.keyword_at",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.identifier_byte",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_named_key_deferred",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_class_decorators",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_typeof_satisfies",
+                  "/home/josh/native-trial-28e065/xts/src/project/program.xsh.ambient_file_names",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.note_binding",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.type_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.initializer_equals",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.property_modifier_ahead",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.this_modifier_ahead",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.this_modifier_word",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.strict_parameter",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.pop_type_params",
+                  "/home/josh/native-trial-28e065/xts/src/checker/environment_cache.xsh.empty_declarations",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.resolved",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.path_of",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.literal_of",
+                  "/home/josh/native-trial-28e065/xts/src/emit/lowering.xsh.aliased",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.meaning_rank",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.script",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_factory_config",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_leading_comments",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_entity_root",
+                  "/home/josh/native-trial-28e065/xts/src/emit/lowering.xsh.may_declare",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.line_starts",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.has_module_syntax",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.binding_text",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.locate_lines",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.boundary",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.vlq",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.line_breaks"
+                ],
+                "mode": "full",
+                "phases": {
+                  "decode": {
+                    "count": 1,
+                    "ns": 8281243
+                  },
+                  "full": {
+                    "count": 1,
+                    "ns": 514781170
+                  },
+                  "proof": {
+                    "count": 0,
+                    "ns": 0
+                  },
+                  "structure": {
+                    "count": 1,
+                    "ns": 6930162
+                  }
+                }
+              },
+              {
+                "dispatch": [
+                  "/home/josh/native-trial-28e065/xts/src/checker/environment.xsh.empty",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.binary_diagnostic",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.first",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.word_at",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.self_references",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.declaration_file",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.module_element_modifier",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.async_declaration_modifier",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.punct_at",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.ambient_source",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.expect",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.import_phase",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.expect_token",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.string_export_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.identifier",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.reserved_use",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.trailing_comma",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_slow",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.space_byte",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.word_start_byte",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.punct_start",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_string",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.declared_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.name_token",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_number",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.scan_number_fragment",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.digit",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.identifier_start_at",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.all_digits",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.narrow_annotation",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.reference_annotation",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.current_scopes",
+                  "/home/josh/native-trial-28e065/xts/src/scanner/scanner.xsh.end_at",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.has_module_syntax",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.keyword_at",
+                  "/home/josh/native-trial-28e065/xts/src/core/model.xsh.identifier_byte",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_named_key_deferred",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_class_decorators",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.resolve_typeof_satisfies",
+                  "/home/josh/native-trial-28e065/xts/src/project/program.xsh.ambient_file_names",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.note_binding",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.type_name",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.initializer_equals",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.property_modifier_ahead",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.this_modifier_ahead",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.this_modifier_word",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.strict_parameter",
+                  "/home/josh/native-trial-28e065/xts/src/parser/parser.xsh.pop_type_params",
+                  "/home/josh/native-trial-28e065/xts/src/checker/environment_cache.xsh.empty_declarations",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.resolved",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.path_of",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.literal_of",
+                  "/home/josh/native-trial-28e065/xts/src/emit/lowering.xsh.aliased",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.meaning_rank",
+                  "/home/josh/native-trial-28e065/xts/src/project/exports.xsh.script",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_factory_config",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_leading_comments",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.jsx_entity_root",
+                  "/home/josh/native-trial-28e065/xts/src/emit/lowering.xsh.may_declare",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.line_starts",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.has_module_syntax",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.binding_text",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.locate_lines",
+                  "/home/josh/native-trial-28e065/xts/src/core/locations.xsh.boundary",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.vlq",
+                  "/home/josh/native-trial-28e065/xts/src/emit/printer.xsh.line_breaks"
+                ],
+                "mode": "oracle",
+                "phases": {
+                  "decode": {
+                    "count": 2,
+                    "ns": 17512644
+                  },
+                  "full": {
+                    "count": 1,
+                    "ns": 533815332
+                  },
+                  "proof": {
+                    "count": 1,
+                    "ns": 5175661
+                  },
+                  "structure": {
+                    "count": 2,
+                    "ns": 14001993
+                  }
+                }
+              }
+            ],
+            "identity": {
+              "profile": "verification",
+              "runtime_revision": "9dd90cb10f2abd04420fc06fe99a5418b279f99a",
+              "target": "x86_64-unknown-linux-musl",
+              "toolchain_envelope": "e9fee4fad53c8de7bf025ada26f7400afda442fa60faff0b6f4100e063d1be9f",
+              "translator_sha256": "c12ef6611ebd5550ff5bd4fdce7676d8941ac719358b77bb89c29384a4bbfb77"
+            },
+            "installation": "publish",
+            "manifest_sha256": "f8990e73ded3c3542e478deca74b736c4751bb22e5f03b04051419f3d16d7ff2",
+            "package_members": [
+              {
+                "mode": 420,
+                "name": "compiled.rs",
+                "sha256": "d84a0bb07d515a3097ec7c5e4bf354b67dcdce2bba734e3072f99792e6f79df9",
+                "size": 1163273
+              },
+              {
+                "mode": 420,
+                "name": "image",
+                "sha256": "6bd69574f8f1f4c57a7b650b662c73f7235f1783dccbb5a27d05f2eeeb13b8bd",
+                "size": 20280854
+              },
+              {
+                "mode": 420,
+                "name": "proof",
+                "sha256": "6c2f252ec67424b666f6d9cbb1e137319b16f49d1b75db01df2c816342293960",
+                "size": 1450136
+              },
+              {
+                "mode": 420,
+                "name": "sources",
+                "sha256": "8aff79e0db6666b159261f93bc9da806348b4332d22c424122408f4f4000de02",
+                "size": 2198394
+              }
+            ],
+            "program_sha256": "97df952acd64bb92b31548ecb8c68c989af471aeae99613a3ed16ce07bd4a978",
+            "unchanged_rebuild_cpu_ns": 53085130000,
+            "unchanged_rebuild_wall_ns": 15692773393,
+            "unchanged_run_cpu_ns": 62029000,
+            "unchanged_run_wall_ns": 62430326,
+            "xts_revision": "4399014a2f331b28065d4ab8ad03a23904970550"
+          },
+          "precompiled": {
+            "available": true,
+            "reason": "actual installed native proof and parity"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 3,
+          "samples": [
+            {
+              "cpu_ns": 53490000,
+              "max_rss_bytes": 1519390720,
+              "receipt": null,
+              "wall_ns": 53878197
+            },
+            {
+              "cpu_ns": 53485000,
+              "max_rss_bytes": 1519390720,
+              "receipt": null,
+              "wall_ns": 53827510
+            },
+            {
+              "cpu_ns": 54668000,
+              "max_rss_bytes": 1519390720,
+              "receipt": null,
+              "wall_ns": 55020461
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 560,
+          "stdout_sha256": "6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a",
+          "wall_ns_max": 55020461,
+          "wall_ns_median": 53878197,
+          "wall_ns_min": 53827510
+        }
+      ]
+    }
+  ],
+  "warmup": 1
+}
