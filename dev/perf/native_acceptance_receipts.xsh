@@ -44,11 +44,25 @@ export pure check_plan(plan: Plan) -> Result[Unit, Error] {
   ()
 }
 
-## Validate an actual builder receipt, including the independent pin and complete required package members.
-export pure check_build(text: Str, plan: Plan, entry_sha: Str, output: Str, binary_sha: Str) -> Result[Build, Error] {
+## Existing plans select the historical digest-only receipt. A new pinned
+## plan must explicitly request output-size-v1; the builder cannot select it.
+export pure build_receipt_contract(plan: Any) -> Result[Str, Error] {
+  let fields = plan.require(Map[Any])?
+  if "build_receipt_contract" not in fields { return "legacy-v1" }
+  let contract = fields.get("build_receipt_contract")?.require(Str)?
+  guard contract in ["legacy-v1", "output-size-v1"] else { fail "unknown native build receipt contract" }
+  contract
+}
+
+pure build_row(text: Str) -> Result[Any, Error] {
   let rows = [line for line in text.split("\n") if line.starts_with(BUILD_RECEIPT)]
   guard rows.len() == 1 else { fail "missing or duplicate native kit build receipt" }
-  let row = json.decode(rows[0].byte_slice(BUILD_RECEIPT.byte_len()))?.require(Build)?
+  json.decode(rows[0].byte_slice(BUILD_RECEIPT.byte_len()))
+}
+
+## Validate an actual builder receipt, including the independent pin and complete required package members.
+export pure check_build(text: Str, plan: Plan, entry_sha: Str, output: Str, binary_sha: Str) -> Result[Build, Error] {
+  let row = build_row(text)?.require(Build)?
   let id = plan.expected
   guard row.route == "prebuilt-kit" and row.runtime_revision == id.runtime_revision
     and row.target == id.target and row.profile == id.profile and row.toolchain_envelope == id.toolchain_envelope
@@ -66,6 +80,22 @@ export pure check_build(text: Str, plan: Plan, entry_sha: Str, output: Str, bina
   }
   for name in ["compiled.rs", "sources", "image", "proof"] {
     guard name in names else { fail "incomplete proof-bearing native package" }
+  }
+  row
+}
+
+## Validate the contract selected independently by the revision-bound plan.
+## Legacy observations must not be represented as size-qualified evidence.
+export pure check_build_contract(text: Str, plan: Plan, entry_sha: Str, output: Str, binary_sha: Str,
+  contract: Str, observed_size: Int?) -> Result[Build, Error] {
+  guard contract in ["legacy-v1", "output-size-v1"] else { fail "unknown native build receipt contract" }
+  let row = check_build(text, plan, entry_sha, output, binary_sha)?
+  if contract == "legacy-v1" {
+    guard observed_size == null else { fail "legacy native build cannot qualify output size" }
+  } else {
+    guard let size = observed_size else { fail "missing independent native output size" }
+    let reported = json.get(build_row(text)?, ["output_size"])?.require(Int)?
+    guard size > 0 and reported == size else { fail "native output size differs from independent observation" }
   }
   row
 }

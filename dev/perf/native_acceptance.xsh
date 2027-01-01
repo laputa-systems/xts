@@ -5,6 +5,7 @@ use dev.perf.native_acceptance_receipts as receipts
 
 type Install = {path: Str, identity: receipts.Identity, archive_sha256: Str, manifest_sha256: Str, acquisition: Str, installation: Str}
 type Prepared = {phases: receipts.Phases}
+type ObservedBinary = {sha256: Str, size: Int?}
 ## Plain process capture, only diagnostics strip the test-only dispatch receipt.
 export type Captured = {status: Int, stdout: Bytes, stderr: Bytes, wall_ns: Int, cpu_ns: Int, max_rss_bytes: Int}
 ## Positive observed dispatch and exact proof phases on one installed binary.
@@ -18,9 +19,29 @@ export type Evidence = {
   cold_build_wall_ns: Int, cold_build_cpu_ns: Int, unchanged_rebuild_wall_ns: Int, unchanged_rebuild_cpu_ns: Int,
   cold_run_wall_ns: Int, cold_run_cpu_ns: Int, unchanged_run_wall_ns: Int, unchanged_run_cpu_ns: Int,
   artifact_sha256: Str, program_sha256: Str, package_members: List[receipts.Member], diagnostics: List[Diagnostic],
+  build_receipt_contract: Str, artifact_size: Int?,
 }
 ## Observed direct native runs, with separate qualification evidence.
 export type Qualified = {runs: List[Captured], artifacts: List[ArtifactDigest], evidence: Evidence}
+
+# Preserve the historical hash-only path. On a new explicitly selected
+# receipt contract, bracket the same hash with stable regular-file metadata.
+# This is an observation in owned scratch, not a retained immutable handle.
+proc observe_binary(output: Path, contract: Str) -> Result[ObservedBinary, Error] {
+  if contract == "legacy-v1" { return ObservedBinary(sha256: hash.sha256(output)?.hex(), size: null) }
+  guard contract == "output-size-v1" else { fail "unknown native build receipt contract" }
+  let before = fs.stat(output, follow_symlinks: false)?
+  guard before.kind == "file" and before.size > 0 and output.resolve()? == output and output.executable() else {
+    fail "native artifact is not a canonical nonempty regular executable"
+  }
+  let sha256 = hash.sha256(output)?.hex()
+  let after = fs.stat(output, follow_symlinks: false)?
+  guard after.kind == "file" and before.dev == after.dev and before.ino == after.ino and before.mode == after.mode
+    and before.size == after.size and before.mtime_ns == after.mtime_ns and before.ctime_ns == after.ctime_ns else {
+    fail "native artifact changed during identity observation"
+  }
+  ObservedBinary(sha256:, size: before.size)
+}
 
 # A tiny adapter generated into owned scratch: this avoids an unresolved static
 # import in ordinary XTS CI before the new Buildlib module is distributed.
@@ -126,8 +147,10 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   let art = xts_root / (if has_artifacts { artifact_root } else { "." })
   let plan_file = plan_path.resolve()?
   let plan_digest = hash.sha256(plan_file)?.hex()
-  let plan = json.read(plan_file)?.require(receipts.Plan)?
+  let raw_plan = json.read(plan_file)?
+  let plan = raw_plan.require(receipts.Plan)?
   receipts.check_plan(plan)
+  let contract = receipts.build_receipt_contract(raw_plan)?
   let host = system.uname()?
   guard host.sysname == "Linux" and host.machine == "x86_64" and count > 0 and warmup >= 0 else { fail "unsupported native acceptance host or rounds" }
   let env_path = env.get_or("PATH", "")?
@@ -164,8 +187,9 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
     "--kit-envelope", id.toolchain_envelope, "--kit-revision", id.runtime_revision, "--kit-translator", id.translator_sha256]
   let first = launch(builder, build_env, xsh_root, 900s)?
   guard first.status == 0 and output.resolve()? == output and output.executable() and fs.stat(output, follow_symlinks: false)?.kind == "file" else { fail "canonical native kit build failed" }
-  let binary = hash.sha256(output)?.hex()
-  let first_receipt = receipts.check_build(first.stdout as Str, plan, source, output.display(), binary)?
+  let binary_observation = observe_binary(output, contract)?
+  let binary = binary_observation.sha256
+  let first_receipt = receipts.check_build_contract(first.stdout as Str, plan, source, output.display(), binary, contract, binary_observation.size)?
   let run_env = [@env0, f"XSH_MODULE_PATH={xts_root}", f"TMPDIR={work}"]
   if has_artifacts { reset_artifacts(art) }
   let ordinary = run_steps([interpreter.display(), entry.display(), "--"], argvs, run_env, xts_root, 180s)?
@@ -177,8 +201,10 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
   equivalent(ordinary, cold_run, cold_run.stderr)
   if has_artifacts { same_artifacts(artifacts, art) }
   let rebuilt = launch(builder, build_env, xsh_root, 900s)?
-  guard rebuilt.status == 0 and output.resolve()? == output and output.executable() and hash.sha256(output)?.hex() == binary else { fail "unchanged rebuild failed or changed executable" }
-  let rebuilt_receipt = receipts.check_build(rebuilt.stdout as Str, plan, source, output.display(), binary)?
+  guard rebuilt.status == 0 and output.resolve()? == output and output.executable() else { fail "unchanged rebuild failed or changed executable" }
+  let rebuilt_observed = observe_binary(output, contract)?
+  guard rebuilt_observed == binary_observation else { fail "unchanged rebuild failed or changed executable" }
+  let rebuilt_receipt = receipts.check_build_contract(rebuilt.stdout as Str, plan, source, output.display(), rebuilt_observed.sha256, contract, rebuilt_observed.size)?
   guard rebuilt_receipt.package_members == first_receipt.package_members else { fail "unchanged rebuild changed package" }
   if has_artifacts { reset_artifacts(art) }
   let unchanged_run = run_steps(direct, argvs, run_env, xts_root, 180s)?
@@ -227,7 +253,7 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
       yield measured
     }
   }
-  guard hash.sha256(output)?.hex() == binary and hash.sha256(entry)?.hex() == source
+  guard observe_binary(output, contract)? == binary_observation and hash.sha256(entry)?.hex() == source
     and hash.sha256(plan_file)?.hex() == plan_digest and hash.sha256(fp"{plan.pin_file}")?.hex() == plan.pin_sha256 else { fail "qualification inputs changed" }
   exact_checkout(xts_root, plan.xts_revision, env0)
   exact_checkout(xsh_root, id.runtime_revision, env0)
@@ -239,5 +265,5 @@ export proc qualify(plan_path: Path, xts_root: Path, bootstrap: Path, count: Int
     unchanged_rebuild_wall_ns: rebuilt.wall_ns, unchanged_rebuild_cpu_ns: rebuilt.cpu_ns,
     cold_run_wall_ns: cold_run.wall_ns, cold_run_cpu_ns: cold_run.cpu_ns, unchanged_run_wall_ns: unchanged_run.wall_ns,
     unchanged_run_cpu_ns: unchanged_run.cpu_ns, artifact_sha256: binary, program_sha256: source,
-    package_members: first_receipt.package_members, diagnostics:))
+    package_members: first_receipt.package_members, diagnostics:, build_receipt_contract: contract, artifact_size: binary_observation.size))
 }
