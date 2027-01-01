@@ -26,6 +26,22 @@ const kind_no_substitution: Kind = .NoSubstitutionTemplate
 const kind_punct: Kind = .Punctuation
 const kind_end: Kind = .End
 
+# Single-byte punctuation spellings by ASCII byte, so a punctuation token reuses a constant text
+# instead of carving a slice of the source for every token.
+const punct_texts = [
+  "\u{0}", "\u{1}", "\u{2}", "\u{3}", "\u{4}", "\u{5}", "\u{6}", "\u{7}", "\u{8}", "\u{9}", "\u{a}", "\u{b}", "\u{c}", "\u{d}", "\u{e}", "\u{f}", "\u{10}", "\u{11}", "\u{12}", "\u{13}", "\u{14}", "\u{15}", "\u{16}", "\u{17}", "\u{18}", "\u{19}", "\u{1a}", "\u{1b}", "\u{1c}", "\u{1d}", "\u{1e}", "\u{1f}", " ", "!", "\"", "#", "$", "%", "&", "'", "(", ")", "*", "+", ",", "-", ".", "/", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", ":", ";", "<", "=", ">", "?", "@", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "[", "\\", "]", "^", "_", "`", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "{", "|", "}", "~", "\u{7f}"
+]
+
+# The spelling of a punctuation token at [start, end) whose lead byte is lead: a shared constant
+# for single ASCII bytes and the two compound assignments, else a slice of the source.
+pure punct_text(text: Str, lead: Int, start: Int, end: Int) -> Str {
+  let width = end - start
+  return punct_texts[lead] when width == 1 and lead >= 0 and lead < 128
+  return "+=" when width == 2 and lead == 43
+  return "-=" when width == 2 and lead == 45
+  text.byte_slice(start, end - start)
+}
+
 ## What gives a module its default export: a declaration, an assigned name or value, or an export specifier.
 export enum DefaultForm { TypeDefault, ClassDefault, FunctionDefault, NameDefault, ValueDefault, SpecifierDefault }
 
@@ -910,7 +926,7 @@ export pure scan(state: Cursor) -> Cursor {
     } else if (b >= 33 and b < 128 and b != 35 and b != 39 and b != 34 and b != 46 and b != 47 and b != 92 and b != 96 and (b < 48 or b > 57)) or (b == 46 and (after < 48 or after > 57)) {
       if (b == 43 or b == 45) and after == 61 { end += 1 }
       taken = true
-      result = punct_at(state, start, end, newline)
+      result = punct_at(state, start, end, newline, b)
     } else if b < 0 {
       taken = true
       result = end_at(state, start, newline)
@@ -924,8 +940,9 @@ pure word_at(state: Cursor, start: Int, end: Int, newline: Bool) -> Cursor {
   Cursor(source: state.source, previous_end: state.end, start:, end:, kind: kind_word, text: state.source.text.byte_slice(start, end - start), newline:, diagnostics: state.diagnostics, directives: state.directives, deferred: state.deferred, context: state.context)
 }
 
-pure punct_at(state: Cursor, start: Int, end: Int, newline: Bool) -> Cursor {
-  Cursor(source: state.source, previous_end: state.end, start:, end:, kind: kind_punct, text: state.source.text.byte_slice(start, end - start), newline:, diagnostics: state.diagnostics, directives: state.directives, deferred: state.deferred, context: state.context)
+pure punct_at(state: Cursor, start: Int, end: Int, newline: Bool, lead: Int) -> Cursor {
+  let spelling = if end == start + 1 { punct_texts[lead] } else if lead == 43 { "+=" } else if lead == 45 { "-=" } else { state.source.text.byte_slice(start, end - start) }
+  Cursor(source: state.source, previous_end: state.end, start:, end:, kind: kind_punct, text: spelling, newline:, diagnostics: state.diagnostics, directives: state.directives, deferred: state.deferred, context: state.context)
 }
 
 pure end_at(state: Cursor, start: Int, newline: Bool) -> Cursor {
@@ -1037,7 +1054,7 @@ pure scan_slow(state: Cursor) -> Cursor {
     }
     if tail {
       s.end = end
-      s.text = text.byte_slice(start, end - start)
+      s.text = if s.kind == kind_punct { punct_text(text, b, start, end) } else { text.byte_slice(start, end - start) }
     }
     more = again
   }
@@ -1169,7 +1186,7 @@ export pure peek(state: Cursor) -> Peek {
   } else if lead != 47 and lead < 128 and lead != 92 and lead != 35 and lead != 0 and (lead < 48 or lead > 57) and !(lead == 46 and digit(text.byte_at(start + 1) ?? -1, 10)) {
     var close = start + 1
     if (lead == 43 or lead == 45) and text.byte_at(close) == 61 { close += 1 }
-    return Peek(kind: .Punctuation, text: text.byte_slice(start, close - start), newline:)
+    return Peek(kind: .Punctuation, text: punct_text(text, lead, start, close), newline:)
   }
   peek_fallback(state)
 }
