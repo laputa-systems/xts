@@ -9,6 +9,11 @@ export type Output = {code: Str, mappings: Str}
 
 type Lines = {lines: List[Str], segments: List[Str]}
 
+# One character per base64 VLQ digit, so a digit is a table read rather than a slice of the alphabet.
+const vlq_chars = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "/"]
+# The empty list a statement without template breaks reads instead of building one.
+const no_offsets: List[Int] = []
+
 enum Hoist { Whole, Member, Entry }
 
 ## What a bundle gives one of its modules: the name its default export expression is bound to, and the specifier each import of a file outside the bundle is written with.
@@ -18,18 +23,21 @@ export type Slots = {default_name: Str, outside: Map[Str], rewrite: Bool, preser
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
 
 pure vlq(delta: Int) -> Str {
-  let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   var n = delta * 2
   if n < 0 { n = 1 - n }
-  var encoded = ""
-  loop {
+  return vlq_chars[n] when n < 32
+  let low = vlq_chars[n % 32 + 32]
+  n = n / 32
+  return low + vlq_chars[n] when n < 32
+  let mid = vlq_chars[n % 32 + 32]
+  n = n / 32
+  var encoded = low + mid
+  while n > 0 {
     var digit = n % 32
     n = n / 32
     if n > 0 { digit += 32 }
-    encoded += alphabet[digit..digit + 1]
-    break when n == 0
+    encoded += vlq_chars[digit]
   }
-
   encoded
 }
 
@@ -399,12 +407,13 @@ export pure free_names(file: model.Parsed) -> Result[Set[Str], Failure] {
   Ok(uses.names)
 }
 
-pure concise_code(value: model.ValueExpression) -> Result[Str, Failure] {
-  let code = expression_code(value)?
-  Ok(if code.starts_with("{") { "(" + code + ")" } else { code })
+pure concise_code(value: model.ValueExpression) -> Str? {
+  let code = expression_code(value)
+  return null when code == null
+  if code.starts_with("{") { "(" + code + ")" } else { code }
 }
 
-pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Result[Str, Failure] {
+pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Str? {
   let inputs = [p.name for p in arrow.parameters]
   let prefix = if arrow.exported { "export " } else { "" }
   let code = prefix + f"let {name} = (" + inputs.join(", ") + ") => "
@@ -412,7 +421,8 @@ pure arrow_code(name: Str, arrow: model.ArrowDeclaration) -> Result[Str, Failure
     model.Concise(value) => concise_code(value)
     model.ArrowBlock(suite) => block_code(suite)
   }
-  Ok(code + body? + ";")
+  return null when body == null
+  code + body + ";"
 }
 
 pure variable_keyword(binding: model.VariableKind) -> Str {
@@ -425,15 +435,21 @@ pure variable_keyword(binding: model.VariableKind) -> Str {
   }
 }
 
-pure declaration_code(binding: model.VariableKind, declarators: List[model.Declarator]) -> Result[Str, Failure] {
+pure declaration_code(binding: model.VariableKind, declarators: List[model.Declarator]) -> Str? {
   let parts = collect {
     for declarator in declarators {
-      var text = pattern_code(declarator.target)?
-      if let initializer = declarator.initializer { text += " = " + expression_code(initializer)? }
+      let target = pattern_code(declarator.target)
+      return null when target == null
+      var text = target
+      if let initializer = declarator.initializer {
+        let value = expression_code(initializer)
+        return null when value == null
+        text += " = " + value
+      }
       yield text
     }
   }
-  Ok(variable_keyword(binding) + " " + parts.join(", "))
+  variable_keyword(binding) + " " + parts.join(", ")
 }
 
 pure binary_token(operator: model.BinaryOperator) -> Str {
@@ -487,14 +503,14 @@ pure assignment_token(operator: model.AssignmentOperator) -> Str {
   }
 }
 
-pure number_text(raw: Str) -> Result[Str, Failure] {
+pure number_text(raw: Str) -> Str? {
   let bigint = raw.ends_with("n")
   let prefixed = raw.byte_len() > 1 and raw.byte_at(0) == 48 and (raw.byte_at(1) ?? -1) in [66, 79, 88, 98, 111, 120]
-  if bigint and prefixed { return if "_" in raw or (raw.byte_at(1) ?? -1) not in [88, 120] { Err(Unsupported) } else { Ok(raw.lower()) } }
-  return Ok(raw) unless bigint and "_" in raw
+  if bigint and prefixed { return if "_" in raw or (raw.byte_at(1) ?? -1) not in [88, 120] { null } else { raw.lower() } }
+  return raw unless bigint and "_" in raw
   let digits = raw.byte_slice(0, raw.byte_len() - 1)
-  return Err(Unsupported) unless rx"^[0-9_]+$".matches(digits)
-  Ok(digits.replace("_", with: "") + "n")
+  return null unless rx"^[0-9_]+$".matches(digits)
+  digits.replace("_", with: "") + "n"
 }
 
 pure binary_level(operator: model.BinaryOperator) -> Int {
@@ -571,107 +587,157 @@ pure kept_parentheses(core: model.ValueExpression) -> Bool {
   false
 }
 
-pure child_code(value: model.ValueExpression, need: Int, chain = false) -> Result[Str, Failure] {
+pure child_code(value: model.ValueExpression, need: Int, chain = false) -> Str? {
   if let .NonNull(inner) = value { return child_code(inner, need, chain) }
   if let .ParenthesizedValue(inner) = value {
     let core = peeled(inner)
     if core is .AsExpression(_, _) {
       let asserted = erased(core)
-      let code = expression_code(asserted)?
-      return Ok(if kept_parentheses(asserted) or value_level(asserted) < need or (need >= 18 and !chain and optional_chain(asserted)) { "(" + code + ")" } else { code })
+      let code = expression_code(asserted)
+      return null when code == null
+      return if kept_parentheses(asserted) or value_level(asserted) < need or (need >= 18 and !chain and optional_chain(asserted)) { "(" + code + ")" } else { code }
     }
   }
   expression_code(value)
 }
 
-pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Result[Str, Failure] {
+pure operand_code(value: model.ValueExpression, operator: model.BinaryOperator, left_side: Bool) -> Str? {
   if let .NonNull(inner) = value { return operand_code(inner, operator, left_side) }
   if let .ParenthesizedValue(inner) = value {
     let core = peeled(inner)
     if core is .AsExpression(_, _) {
       let asserted = erased(core)
-      let code = expression_code(asserted)?
-      return Ok("(" + code + ")") when kept_parentheses(asserted)
+      let code = expression_code(asserted)
+      return null when code == null
+      return "(" + code + ")" when kept_parentheses(asserted)
       let own = binary_level(operator)
       let level = value_level(asserted)
-      return Ok("(" + code + ")") when level < own
-      return Ok("(" + code + ")") when left_side and operator == .Exponent and level <= 15
-      return Ok(code) when level > own
-      return Ok(code) when left_side
+      return "(" + code + ")" when level < own
+      return "(" + code + ")" when left_side and operator == .Exponent and level <= 15
+      return code when level > own
+      return code when left_side
       if let .Binary(_, inner_operator, _) = asserted {
-        return Ok(code) when operator == inner_operator and (operator == .Multiply or operator == .Exponent)
+        return code when operator == inner_operator and (operator == .Multiply or operator == .Exponent)
       }
-      return Ok(if operator == .Exponent { code } else { "(" + code + ")" })
+      return if operator == .Exponent { code } else { "(" + code + ")" }
     }
   }
-  if left_side and operator == .Exponent and erased(value) is .PrefixUpdate(_, _) { return Ok("(" + expression_code(value)? + ")") }
+  if left_side and operator == .Exponent and erased(value) is .PrefixUpdate(_, _) {
+    let inner = expression_code(value)
+    return null when inner == null
+    return "(" + inner + ")"
+  }
   expression_code(value)
 }
 
-pure template_code(head: model.TemplateText, spans: List[model.TemplateValueSpan]) -> Result[Str, Failure] {
+pure template_code(head: model.TemplateText, spans: List[model.TemplateValueSpan]) -> Str? {
   let parts = collect {
-    for span in spans { yield expression_code(span.value)? + line_feeds(span.literal.raw) }
+    for span in spans {
+      let value = expression_code(span.value)
+      return null when value == null
+      yield value + line_feeds(span.literal.raw)
+    }
   }
-  Ok(line_feeds(head.raw) + parts.join(""))
+  line_feeds(head.raw) + parts.join("")
 }
 
 pure method_prefix(function: model.FunctionValue) -> Str {
   (if function.asynchronous { "async " } else { "" }) + (if function.generator { "*" } else { "" })
 }
 
-pure computed_code(key: model.ValueExpression) -> Result[Str, Failure] {
-  let code = expression_code(key)?
-  Ok(if key is .Sequence(_, _) { "(" + code + ")" } else { code })
+pure computed_code(key: model.ValueExpression) -> Str? {
+  let code = expression_code(key)
+  return null when code == null
+  if key is .Sequence(_, _) { "(" + code + ")" } else { code }
 }
 
-pure jsx_expression_code(expression: model.ValueExpression?) -> Result[Str, Failure] {
-  guard let inner = expression else { return Ok("") }
-  let code = expression_code(inner)?
-  Ok(if inner is .Sequence(_, _) { "(" + code + ")" } else { code })
+pure jsx_expression_code(expression: model.ValueExpression?) -> Str? {
+  guard let inner = expression else { return "" }
+  let code = expression_code(inner)
+  return null when code == null
+  if inner is .Sequence(_, _) { "(" + code + ")" } else { code }
 }
 
-pure jsx_attribute_value_code(value: model.JsxAttributeValue) -> Result[Str, Failure] {
+pure jsx_attribute_value_code(value: model.JsxAttributeValue) -> Str? {
   match value {
-    model.JsxString(raw) => Ok(raw)
-    model.JsxAttributeExpression(expression) => if expression == null { Ok("") } else { Ok("{" + jsx_expression_code(expression)? + "}") }
+    model.JsxString(raw) => raw
+    model.JsxAttributeExpression(expression) => {
+      guard expression != null else { return "" }
+      let code = jsx_expression_code(expression)
+      return null when code == null
+      "{" + code + "}"
+    }
     model.JsxAttributeElement(node) => expression_code(node)
   }
 }
 
-pure jsx_attribute_code(attribute: model.JsxAttribute) -> Result[Str, Failure] {
-  if let .JsxSpread(expression) = attribute { return Ok("{..." + expression_code(expression)? + "}") }
-  if let .JsxNamed(name, value) = attribute {
-    return Ok(name) when value == null
-    return Ok(name + "=" + jsx_attribute_value_code(value)?)
+pure jsx_attribute_code(attribute: model.JsxAttribute) -> Str? {
+  if let .JsxSpread(expression) = attribute {
+    let code = expression_code(expression)
+    return null when code == null
+    return "{..." + code + "}"
   }
-  Err(Unsupported)
+  if let .JsxNamed(name, value) = attribute {
+    return name when value == null
+    let code = jsx_attribute_value_code(value)
+    return null when code == null
+    return name + "=" + code
+  }
+  null
 }
 
-pure jsx_attributes_code(attributes: List[model.JsxAttribute]) -> Result[Str, Failure] {
-  Ok([jsx_attribute_code(attribute)? for attribute in attributes].join(" "))
+pure jsx_attributes_code(attributes: List[model.JsxAttribute]) -> Str? {
+  let parts = collect {
+    for attribute in attributes {
+      let code = jsx_attribute_code(attribute)
+      return null when code == null
+      yield code
+    }
+  }
+  parts.join(" ")
 }
 
-pure jsx_children_code(children: List[model.JsxChild]) -> Result[Str, Failure] {
+pure jsx_children_code(children: List[model.JsxChild]) -> Str? {
   var code = ""
   for child in children {
-    let part = match child {
-      model.JsxText(text) => text
-      model.JsxChildExpression(expression) => if expression == null { "" } else { "{" + jsx_expression_code(expression)? + "}" }
-      model.JsxChildElement(node) => expression_code(node)?
+    match child {
+      model.JsxText(text) => { code += text }
+      model.JsxChildExpression(expression) => {
+        guard expression != null else { continue }
+        let part = jsx_expression_code(expression)
+        return null when part == null
+        code += "{" + part + "}"
+      }
+      model.JsxChildElement(node) => {
+        let part = expression_code(node)
+        return null when part == null
+        code += part
+      }
     }
-    code += part
   }
-  Ok(code)
+  code
 }
 
-pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
+pure expression_code(value: model.ValueExpression) -> Str? {
   match value {
-    model.ReadName(name) => Ok(name)
+    model.ReadName(name) => name
     model.AsExpression(inner, _) => expression_code(inner)
-    model.Negate(input) => Ok("!" + child_code(input, 15)?)
-    model.TypeOfValue(input) => Ok("typeof " + child_code(input, 15)?)
-    model.AwaitValue(input) => Ok("await " + child_code(input, 15)?)
-    model.RegularExpression(text) => Ok(text)
+    model.Negate(input) => {
+      let operand = child_code(input, 15)
+      return null when operand == null
+      "!" + operand
+    }
+    model.TypeOfValue(input) => {
+      let operand = child_code(input, 15)
+      return null when operand == null
+      "typeof " + operand
+    }
+    model.AwaitValue(input) => {
+      let operand = child_code(input, 15)
+      return null when operand == null
+      "await " + operand
+    }
+    model.RegularExpression(text) => text
     model.Unary(operator, input) => {
       let token = match operator {
         model.Plus => "+"
@@ -679,233 +745,475 @@ pure expression_code(value: model.ValueExpression) -> Result[Str, Failure] {
         model.BitwiseNot => "~"
         model.VoidOperator => "void "
       }
-      let operand = child_code(input, 15)?
-      return Err(Unsupported) when operand.starts_with(token) and token in ["+", "-"] and assertion_inner(input) != null
-      Ok(token + (if operand.starts_with(token) and token in ["+", "-"] { " " } else { "" }) + operand)
+      let operand = child_code(input, 15)
+      return null when operand == null
+      return null when operand.starts_with(token) and token in ["+", "-"] and assertion_inner(input) != null
+      token + (if operand.starts_with(token) and token in ["+", "-"] { " " } else { "" }) + operand
     }
-    model.Sequence(left, right) => Ok(expression_code(left)? + ", " + expression_code(right)?)
+    model.Sequence(left, right) => {
+      let first = expression_code(left)
+      return null when first == null
+      let second = expression_code(right)
+      return null when second == null
+      first + ", " + second
+    }
     model.PrefixUpdate(operator, input) => {
       let token = if operator == .Increment { "++" } else { "--" }
-      Ok(token + child_code(input, 18)?)
+      let operand = child_code(input, 18)
+      return null when operand == null
+      token + operand
     }
     model.Scalar(literal) => {
-      let code = match literal {
+      match literal {
         model.StringLiteral(raw) => raw
-        model.NumberLiteral(raw) => number_text(raw)?
+        model.NumberLiteral(raw) => number_text(raw)
         model.BooleanLiteral(flag) => f"{flag}"
         model.NullLiteral => "null"
       }
-      Ok(code)
     }
     model.PropertyAccess(receiver, member) => {
-      let target = child_code(receiver, 18)?
-      Ok((if decimal_integer(target) { target + "." } else { target }) + "." + member)
+      let target = child_code(receiver, 18)
+      return null when target == null
+      (if decimal_integer(target) { target + "." } else { target }) + "." + member
     }
     model.ParenthesizedValue(inner) => {
       let core = peeled(inner)
       if core is .AsExpression(_, _) {
         let asserted = erased(core)
-        let code = expression_code(asserted)?
-        return Ok(if kept_parentheses(asserted) { "(" + code + ")" } else { code })
+        let code = expression_code(asserted)
+        return null when code == null
+        return if kept_parentheses(asserted) { "(" + code + ")" } else { code }
       }
-      Ok("(" + expression_code(inner)? + ")")
+      let code = expression_code(inner)
+      return null when code == null
+      "(" + code + ")"
     }
-    model.Binary(left, operator, right) => Ok(operand_code(left, operator, true)? + f" {binary_token(operator)} " + operand_code(right, operator, false)?)
+    model.Binary(left, operator, right) => {
+      let first = operand_code(left, operator, true)
+      return null when first == null
+      let second = operand_code(right, operator, false)
+      return null when second == null
+      first + f" {binary_token(operator)} " + second
+    }
     model.NonNull(inner) => expression_code(inner)
-    model.DeleteValue(inner) => Ok("delete " + child_code(inner, 15)?)
-    model.Update(inner, operator) => Ok(child_code(inner, 18)? + (if operator == .Increment { "++" } else { "--" }))
-    model.NewTarget => Ok("new.target")
-    model.InvalidNewMeta(name) => Ok("new." + name)
-    model.Assignment(target, operator, right) => Ok(child_code(target, 18)? + f" {assignment_token(operator)} " + expression_code(right)?)
-    model.Ternary(test, consequent, alternate) => Ok(expression_code(test)? + " ? " + expression_code(consequent)? + " : " + expression_code(alternate)?)
+    model.DeleteValue(inner) => {
+      let operand = child_code(inner, 15)
+      return null when operand == null
+      "delete " + operand
+    }
+    model.Update(inner, operator) => {
+      let operand = child_code(inner, 18)
+      return null when operand == null
+      operand + (if operator == .Increment { "++" } else { "--" })
+    }
+    model.NewTarget => "new.target"
+    model.InvalidNewMeta(name) => "new." + name
+    model.Assignment(target, operator, right) => {
+      let first = child_code(target, 18)
+      return null when first == null
+      let second = expression_code(right)
+      return null when second == null
+      first + f" {assignment_token(operator)} " + second
+    }
+    model.Ternary(test, consequent, alternate) => {
+      let first = expression_code(test)
+      return null when first == null
+      let second = expression_code(consequent)
+      return null when second == null
+      let third = expression_code(alternate)
+      return null when third == null
+      first + " ? " + second + " : " + third
+    }
     model.TemplateValue(head, spans) => template_code(head, spans)
-    model.TaggedTemplate(tag, head, spans) => Ok(child_code(tag, 18)? + " " + template_code(head, spans)?)
-    model.Omitted => Ok("")
-    model.ImportMeta => Ok("import.meta")
-    model.InvalidImportMeta(name) => Ok("import." + name)
-    model.PrivateName(name) => Ok(name)
-    model.ImportCall(phase, arguments) => Ok((if phase == "" { "import(" } else { f"import.{phase}(" }) + [expression_code(arg)? for arg in arguments].join(", ") + ")")
+    model.TaggedTemplate(tag, head, spans) => {
+      let first = child_code(tag, 18)
+      return null when first == null
+      let second = template_code(head, spans)
+      return null when second == null
+      first + " " + second
+    }
+    model.Omitted => ""
+    model.ImportMeta => "import.meta"
+    model.InvalidImportMeta(name) => "import." + name
+    model.PrivateName(name) => name
+    model.ImportCall(phase, arguments) => {
+      let parts = collect {
+        for arg in arguments {
+          let text = expression_code(arg)
+          return null when text == null
+          yield text
+        }
+      }
+      (if phase == "" { "import(" } else { f"import.{phase}(" }) + parts.join(", ") + ")"
+    }
     model.YieldValue(operand, delegated) => {
-      guard let inner = operand else { return Ok("yield") }
-      Ok((if delegated { "yield* " } else { "yield " }) + expression_code(inner)?)
+      guard let inner = operand else { return "yield" }
+      let code = expression_code(inner)
+      return null when code == null
+      (if delegated { "yield* " } else { "yield " }) + code
     }
     model.ArrayLiteral(items, layout) => {
-      let body = [expression_code(item)? for item in items].join(", ") + (if layout.trailing { "," } else { "" })
-      Ok(if layout.multiline { "[ " + body + " ]" } else { "[" + body + "]" })
+      let parts = collect {
+        for item in items {
+          let text = expression_code(item)
+          return null when text == null
+          yield text
+        }
+      }
+      let body = parts.join(", ") + (if layout.trailing { "," } else { "" })
+      if layout.multiline { "[ " + body + " ]" } else { "[" + body + "]" }
     }
     model.FunctionExpression(function) => function_code_value(function)
     model.ClassExpression(name, declaration) => class_code(name, declaration)
     model.ObjectLiteral(elements, layout) => {
-      return Ok("{}") when elements.is_empty()
+      return "{}" when elements.is_empty()
       let properties = collect {
         for element in elements {
           let nested = element.initializer
           let written = if element.written != "" { element.written } else { element.name }
           if nested == null {
-            yield if let fallback = element.fallback { written + " = " + expression_code(fallback)? } else { written }
-          } else if element.name == "" and element.computed == null {
-            yield expression_code(nested)?
-          } else {
-            var label = written
-            if let key = element.computed { label = "[" + computed_code(key)? + "]" }
-            if let .FunctionExpression(function) = nested {
-              if function.form == .MethodForm {
-                yield method_prefix(function) + label + method_tail(function)?
-                continue
-              }
-              if function.form == .GetterForm or function.form == .SetterForm {
-                yield (if function.form == .GetterForm { "get " } else { "set " }) + label + method_tail(function)?
-                continue
-              }
+            let fallback = element.fallback
+            if fallback != null {
+              let text = expression_code(fallback)
+              return null when text == null
+              yield written + " = " + text
+            } else {
+              yield written
             }
-            yield label + ": " + expression_code(nested)?
+            continue
           }
+          if element.name == "" and element.computed == null {
+            let text = expression_code(nested)
+            return null when text == null
+            yield text
+            continue
+          }
+          var label = written
+          let key = element.computed
+          if key != null {
+            let text = computed_code(key)
+            return null when text == null
+            label = "[" + text + "]"
+          }
+          if let .FunctionExpression(function) = nested {
+            if function.form == .MethodForm {
+              let tail = method_tail(function)
+              return null when tail == null
+              yield method_prefix(function) + label + tail
+              continue
+            }
+            if function.form == .GetterForm or function.form == .SetterForm {
+              let tail = method_tail(function)
+              return null when tail == null
+              yield (if function.form == .GetterForm { "get " } else { "set " }) + label + tail
+              continue
+            }
+          }
+          let text = expression_code(nested)
+          return null when text == null
+          yield label + ": " + text
         }
       }
-      Ok("{ " + properties.join(", ") + (if layout.trailing { "," } else { "" }) + " }")
+      "{ " + properties.join(", ") + (if layout.trailing { "," } else { "" }) + " }"
     }
     model.Construct(callee, arguments) => {
       var target = ""
-      if let core = assertion_inner(callee) {
-        return Err(Unsupported) when core is .Scalar(_)
-        target = expression_code(core)?
+      let core = assertion_inner(callee)
+      if core != null {
+        return null when core is .Scalar(_)
+        let text = expression_code(core)
+        return null when text == null
+        target = text
         if new_needs_parentheses(core) or kept_parentheses(core) or optional_chain(core) or value_level(core) < 18 { target = "(" + target + ")" }
       } else {
-        target = expression_code(callee)?
+        let text = expression_code(callee)
+        return null when text == null
+        target = text
         if new_needs_parentheses(callee) { target = "(" + target + ")" }
       }
-      guard let list = arguments else { return Ok("new " + target) }
-      Ok("new " + target + "(" + [expression_code(arg)? for arg in list].join(", ") + ")")
+      let list = arguments
+      return "new " + target when list == null
+      let parts = collect {
+        for arg in list {
+          let text = expression_code(arg)
+          return null when text == null
+          yield text
+        }
+      }
+      "new " + target + "(" + parts.join(", ") + ")"
     }
-    model.Indexed(receiver, index) => Ok(child_code(receiver, 18)? + "[" + expression_code(index)? + "]")
-    model.Apply(callee, arguments) => Ok(child_code(callee, 18)? + "(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
-    model.OptionalAccess(receiver, member) => Ok(child_code(receiver, 18, chain: true)? + "?." + member)
-    model.OptionalIndex(receiver, index) => Ok(child_code(receiver, 18, chain: true)? + "?.[" + expression_code(index)? + "]")
-    model.OptionalCall(callee, arguments) => Ok(child_code(callee, 18, chain: true)? + "?.(" + [expression_code(arg)? for arg in arguments].join(", ") + ")")
-    model.SpreadValue(inner) => Ok("..." + expression_code(inner)?)
+    model.Indexed(receiver, index) => {
+      let first = child_code(receiver, 18)
+      return null when first == null
+      let second = expression_code(index)
+      return null when second == null
+      first + "[" + second + "]"
+    }
+    model.Apply(callee, arguments) => {
+      let first = child_code(callee, 18)
+      return null when first == null
+      let parts = collect {
+        for arg in arguments {
+          let text = expression_code(arg)
+          return null when text == null
+          yield text
+        }
+      }
+      first + "(" + parts.join(", ") + ")"
+    }
+    model.OptionalAccess(receiver, member) => {
+      let first = child_code(receiver, 18, chain: true)
+      return null when first == null
+      first + "?." + member
+    }
+    model.OptionalIndex(receiver, index) => {
+      let first = child_code(receiver, 18, chain: true)
+      return null when first == null
+      let second = expression_code(index)
+      return null when second == null
+      first + "?.[" + second + "]"
+    }
+    model.OptionalCall(callee, arguments) => {
+      let first = child_code(callee, 18, chain: true)
+      return null when first == null
+      let parts = collect {
+        for arg in arguments {
+          let text = expression_code(arg)
+          return null when text == null
+          yield text
+        }
+      }
+      first + "?.(" + parts.join(", ") + ")"
+    }
+    model.SpreadValue(inner) => {
+      let operand = expression_code(inner)
+      return null when operand == null
+      "..." + operand
+    }
     model.JsxElement(tag, attributes, children) => {
-      let attrs = jsx_attributes_code(attributes)?
-      Ok("<" + tag + (if attrs == "" { "" } else { " " + attrs }) + ">" + jsx_children_code(children)? + "</" + tag + ">")
+      let attrs = jsx_attributes_code(attributes)
+      return null when attrs == null
+      let kids = jsx_children_code(children)
+      return null when kids == null
+      "<" + tag + (if attrs == "" { "" } else { " " + attrs }) + ">" + kids + "</" + tag + ">"
     }
-    model.JsxSelfClosing(tag, attributes) => Ok("<" + tag + " " + jsx_attributes_code(attributes)? + "/>")
-    model.JsxFragment(children) => Ok("<>" + jsx_children_code(children)? + "</>")
+    model.JsxSelfClosing(tag, attributes) => {
+      let attrs = jsx_attributes_code(attributes)
+      return null when attrs == null
+      "<" + tag + " " + attrs + "/>"
+    }
+    model.JsxFragment(children) => {
+      let kids = jsx_children_code(children)
+      return null when kids == null
+      "<>" + kids + "</>"
+    }
   }
 }
 
-pure pattern_code(pattern: model.Pattern) -> Result[Str, Failure] {
-  if let .NamePattern(name) = pattern { return Ok(name) }
+pure pattern_code(pattern: model.Pattern) -> Str? {
+  if let .NamePattern(name) = pattern { return name }
   if let .ObjectPattern(properties, trailing) = pattern {
     let parts = collect {
       for property in properties {
         if property.rest {
           let key = if property.written != "" { property.written } else { property.key }
-          var text = "..." + (if key == "" { "" } else { key + ": " }) + pattern_code(property.target)?
-          if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
+          let target = pattern_code(property.target)
+          return null when target == null
+          var text = "..." + (if key == "" { "" } else { key + ": " }) + target
+          let fallback = property.fallback
+          if fallback != null {
+            let value = expression_code(fallback)
+            return null when value == null
+            text += " = " + value
+          }
           yield text
           continue
         }
         var text = if property.written != "" { property.written } else { property.key }
-        if let key = property.computed { text = "[" + computed_code(key)? + "]" }
-        if property.renamed or property.target != .NamePattern(property.key) { text += ": " + pattern_code(property.target)? }
-        if let fallback = property.fallback { text += " = " + expression_code(fallback)? }
+        let key = property.computed
+        if key != null {
+          let computed = computed_code(key)
+          return null when computed == null
+          text = "[" + computed + "]"
+        }
+        if property.renamed or property.target != .NamePattern(property.key) {
+          let target = pattern_code(property.target)
+          return null when target == null
+          text += ": " + target
+        }
+        let fallback = property.fallback
+        if fallback != null {
+          let value = expression_code(fallback)
+          return null when value == null
+          text += " = " + value
+        }
         yield text
       }
     }
-    return Ok("{}") when parts.is_empty()
-    return Ok("{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }")
+    return "{}" when parts.is_empty()
+    return "{ " + parts.join(", ") + (if trailing { "," } else { "" }) + " }"
   }
   if let .ArrayPattern(elements, trailing) = pattern {
     let parts = collect {
       for element in elements {
         var text = ""
         if element.rest { text = "..." }
-        if let target = element.target { text += pattern_code(target)? }
-        if let fallback = element.fallback { text += " = " + expression_code(fallback)? }
+        let target = element.target
+        if target != null {
+          let code = pattern_code(target)
+          return null when code == null
+          text += code
+        }
+        let fallback = element.fallback
+        if fallback != null {
+          let value = expression_code(fallback)
+          return null when value == null
+          text += " = " + value
+        }
         yield text
       }
     }
-    return Ok("[" + parts.join(", ") + (if trailing { "," } else { "" }) + "]")
+    return "[" + parts.join(", ") + (if trailing { "," } else { "" }) + "]"
   }
-  Err(Unsupported)
+  null
 }
 
-pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Result[Str, Failure] {
+pure binding_parameter_code(inputs: List[model.ParameterBinding]) -> Str? {
   let parameters = collect {
     for input in inputs {
       continue when input.kind == .ThisParameter
       var text = ""
-      for decorator in input.decorators { text += "@" + expression_code(decorator)? + " " }
+      for decorator in input.decorators {
+        let code = expression_code(decorator)
+        return null when code == null
+        text += "@" + code + " "
+      }
       if input.kind == .RestParameter { text += "..." }
-      text += pattern_code(input.target)?
-      if let fallback = input.fallback { text += " = " + expression_code(fallback)? }
+      let target = pattern_code(input.target)
+      return null when target == null
+      text += target
+      let fallback = input.fallback
+      if fallback != null {
+        let value = expression_code(fallback)
+        return null when value == null
+        text += " = " + value
+      }
       yield text
     }
   }
-  Ok(parameters.join(", "))
+  parameters.join(", ")
 }
 
-pure function_code_value(function: model.FunctionValue) -> Result[Str, Failure] {
-  return Err(Unsupported) when function.form == .GetterForm or function.form == .SetterForm
-  let parameters = binding_parameter_code(function.parameters)?
+pure function_code_value(function: model.FunctionValue) -> Str? {
+  return null when function.form == .GetterForm or function.form == .SetterForm
+  let parameters = binding_parameter_code(function.parameters)
+  return null when parameters == null
   let prefix = if function.asynchronous { "async " } else { "" }
   if function.form == .ArrowForm {
     let body = match function.body {
-      model.Concise(value) => concise_code(value)?
-      model.ArrowBlock(suite) => block_code(suite)?
+      model.Concise(value) => concise_code(value)
+      model.ArrowBlock(suite) => block_code(suite)
     }
-    return Ok(prefix + (if function.bare_parameter { parameters } else { f"({parameters})" }) + " => " + body)
+    return null when body == null
+    return prefix + (if function.bare_parameter { parameters } else { f"({parameters})" }) + " => " + body
   }
   if let .ArrowBlock(suite) = function.body {
-    let block = block_code(suite)?
-    return Ok(prefix + f"{function.name}({parameters}) " + block) when function.form == .MethodForm
+    let block = block_code(suite)
+    return null when block == null
+    return prefix + f"{function.name}({parameters}) " + block when function.form == .MethodForm
     let keyword = if function.generator { "function*" } else { "function" }
     let head = if function.name == "" { keyword + " " } else { f"{keyword} {function.name}" }
-    return Ok(prefix + head + f"({parameters}) " + block)
+    return prefix + head + f"({parameters}) " + block
   }
-  Err(Unsupported)
+  null
 }
 
-pure method_tail(function: model.FunctionValue) -> Result[Str, Failure] {
-  let parameters = binding_parameter_code(function.parameters)?
-  if let .ArrowBlock(suite) = function.body { return Ok(f"({parameters}) " + block_code(suite)?) }
-  Err(Unsupported)
+pure method_tail(function: model.FunctionValue) -> Str? {
+  let parameters = binding_parameter_code(function.parameters)
+  return null when parameters == null
+  if let .ArrowBlock(suite) = function.body {
+    let block = block_code(suite)
+    return null when block == null
+    return f"({parameters}) " + block
+  }
+  null
 }
 
-pure decorator_code(decorators: List[model.ValueExpression]) -> Result[Str, Failure] {
+pure decorator_code(decorators: List[model.ValueExpression]) -> Str? {
   var code = ""
-  for decorator in decorators { code += "@" + expression_code(decorator)? + " " }
-  Ok(code)
+  for decorator in decorators {
+    let text = expression_code(decorator)
+    return null when text == null
+    code += "@" + text + " "
+  }
+  code
 }
 
-pure element_code(element: model.ClassElement) -> Result[Str, Failure] {
+pure element_code(element: model.ClassElement) -> Str? {
   var label = ""
   if let .WrittenName(text) = element.name {
     label = text
   } else if let .ComputedName(key) = element.name {
-    label = "[" + computed_code(key)? + "]"
+    let computed = computed_code(key)
+    return null when computed == null
+    label = "[" + computed + "]"
   }
   let words = if element.modifiers.is_empty() { "" } else { element.modifiers.join(" ") + " " }
-  let prefix = decorator_code(element.decorators)? + words
-  return Ok("; ") when element.kind == .EmptyMember
-  if let .StaticBlock(suite) = element.kind { return Ok("static " + block_code(suite)? + " ") }
+  let decorators = decorator_code(element.decorators)
+  return null when decorators == null
+  let prefix = decorators + words
+  return "; " when element.kind == .EmptyMember
+  if let .StaticBlock(suite) = element.kind {
+    let block = block_code(suite)
+    return null when block == null
+    return "static " + block + " "
+  }
   if let .AccessorField(initial) = element.kind {
-    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
-    return Ok(prefix + label + "; ")
+    let value = initial
+    if value != null {
+      let text = expression_code(value)
+      return null when text == null
+      return prefix + label + " = " + text + "; "
+    }
+    return prefix + label + "; "
   }
   if let .InitializedField(initial) = element.kind {
-    if let value = initial { return Ok(prefix + label + " = " + expression_code(value)? + "; ") }
-    return Ok(prefix + label + "; ")
+    let value = initial
+    if value != null {
+      let text = expression_code(value)
+      return null when text == null
+      return prefix + label + " = " + text + "; "
+    }
+    return prefix + label + "; "
   }
-  if let .InstanceMethod(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + label + method_tail(function)? + " ") }
-  if let .GetAccessor(function) = element.kind { return Ok(prefix + "get " + label + method_tail(function)? + " ") }
-  if let .SetAccessor(function) = element.kind { return Ok(prefix + "set " + label + method_tail(function)? + " ") }
-  if let .ConstructorBody(function) = element.kind { return Ok(prefix + (if function.generator { "*" } else { "" }) + "constructor" + method_tail(function)? + " ") }
-  Err(Unsupported)
+  if let .InstanceMethod(function) = element.kind {
+    let tail = method_tail(function)
+    return null when tail == null
+    return prefix + (if function.generator { "*" } else { "" }) + label + tail + " "
+  }
+  if let .GetAccessor(function) = element.kind {
+    let tail = method_tail(function)
+    return null when tail == null
+    return prefix + "get " + label + tail + " "
+  }
+  if let .SetAccessor(function) = element.kind {
+    let tail = method_tail(function)
+    return null when tail == null
+    return prefix + "set " + label + tail + " "
+  }
+  if let .ConstructorBody(function) = element.kind {
+    let tail = method_tail(function)
+    return null when tail == null
+    return prefix + (if function.generator { "*" } else { "" }) + "constructor" + tail + " "
+  }
+  null
 }
 
-pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str, Failure] {
-  let leading = decorator_code(declaration.decorators)?
-  let posted = decorator_code(declaration.export_decorators)?
+pure class_code(name: Str, declaration: model.ClassImplementation) -> Str? {
+  let leading = decorator_code(declaration.decorators)
+  return null when leading == null
+  let posted = decorator_code(declaration.export_decorators)
+  return null when posted == null
   let head = if declaration.default_after_decorators {
     leading + "export " + posted + "default "
   } else if declaration.default_export and declaration.exported {
@@ -923,22 +1231,29 @@ pure class_code(name: Str, declaration: model.ClassImplementation) -> Result[Str
     code += " " + name
   }
   if let base = declaration.base {
-    let text = expression_code(base)?
+    let text = expression_code(base)
+    return null when text == null
     code += " extends " + (if optional_chain(base) { "(" + text + ")" } else { text })
   }
   for part in declaration.heritage {
-    let text = expression_code(part.value)?
+    let text = expression_code(part.value)
+    return null when text == null
     code += (if part.kind == .Comma { ", " } else { " extends " }) + (if optional_chain(part.value) { "(" + text + ")" } else { text })
   }
   code += " { "
-  for element in declaration.elements { code += element_code(element)? }
-  Ok(code + "}")
+  for element in declaration.elements {
+    let text = element_code(element)
+    return null when text == null
+    code += text
+  }
+  code + "}"
 }
 
-pure block_code(suite: model.Suite) -> Result[Str, Failure] {
-  let code = statements_code(suite.statements)?
-  return Ok(if code == "" { ";" } else if code.ends_with(" ") { code.byte_slice(0, code.byte_len() - 1) } else { code }) when suite.bare
-  Ok("{ " + code + "}")
+pure block_code(suite: model.Suite) -> Str? {
+  let code = statements_code(suite.statements)
+  return null when code == null
+  return if code == "" { ";" } else if code.ends_with(" ") { code.byte_slice(0, code.byte_len() - 1) } else { code } when suite.bare
+  "{ " + code + "}"
 }
 
 pure called_function(value: model.ValueExpression) -> model.ValueExpression {
@@ -956,12 +1271,20 @@ pure called_function(value: model.ValueExpression) -> model.ValueExpression {
   }
 }
 
-pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure] {
+pure statements_code(body: List[model.FunctionStatement]) -> Str? {
   var code = ""
   for index in range(body.len()) {
     match body[index] {
-      model.Exported(inner) => { code += "export " + statements_code([inner])? }
-      model.Prefixed(prefix, inner) => { code += prefix + " " + statements_code([inner])? }
+      model.Exported(inner) => {
+        let text = statements_code([inner])
+        return null when text == null
+        code += "export " + text
+      }
+      model.Prefixed(prefix, inner) => {
+        let text = statements_code([inner])
+        return null when text == null
+        code += prefix + " " + text
+      }
       model.MisplacedImport(clause) => {
         let quote = if clause.single_quoted { "'" } else { "\"" }
         let source = quote + clause.specifier + quote + clause.attributes
@@ -985,79 +1308,209 @@ pure statements_code(body: List[model.FunctionStatement]) -> Result[Str, Failure
       model.AmbientGlobal(_) => {}
       model.AmbientModule(_, _) => {}
       model.Debugger => { code += "debugger; " }
-      model.Declaration(binding, declarators) => { code += declaration_code(binding, declarators)? + "; " }
-      model.While(condition, contents) => { code += "while (" + expression_code(condition)? + ") " + block_code(contents)? + " " }
-      model.With(condition, contents) => { code += "with (" + expression_code(condition)? + ") " + block_code(contents)? + " " }
-      model.DoWhile(contents, condition) => { code += "do " + block_code(contents)? + " while (" + expression_code(condition)? + "); " }
+      model.Declaration(binding, declarators) => {
+        let text = declaration_code(binding, declarators)
+        return null when text == null
+        code += text + "; "
+      }
+      model.While(condition, contents) => {
+        let cond = expression_code(condition)
+        return null when cond == null
+        let body_text = block_code(contents)
+        return null when body_text == null
+        code += "while (" + cond + ") " + body_text + " "
+      }
+      model.With(condition, contents) => {
+        let cond = expression_code(condition)
+        return null when cond == null
+        let body_text = block_code(contents)
+        return null when body_text == null
+        code += "with (" + cond + ") " + body_text + " "
+      }
+      model.DoWhile(contents, condition) => {
+        let body_text = block_code(contents)
+        return null when body_text == null
+        let cond = expression_code(condition)
+        return null when cond == null
+        code += "do " + body_text + " while (" + cond + "); "
+      }
       model.ForLoop(init, condition, update, contents) => {
         var head = ""
-        if let clause = init {
+        let clause = init
+        if clause != null {
           if let .InitDeclaration(binding, declarators) = clause {
-            head = declaration_code(binding, declarators)?
+            let text = declaration_code(binding, declarators)
+            return null when text == null
+            head = text
           } else if let .InitExpression(value) = clause {
-            head = expression_code(value)?
+            let text = expression_code(value)
+            return null when text == null
+            head = text
           }
         }
         head += "; "
-        if let test = condition { head += expression_code(test)? }
+        let test = condition
+        if test != null {
+          let text = expression_code(test)
+          return null when text == null
+          head += text
+        }
         head += "; "
-        if let step = update { head += expression_code(step)? }
-        code += f"for ({head}) " + block_code(contents)? + " "
+        let step = update
+        if step != null {
+          let text = expression_code(step)
+          return null when text == null
+          head += text
+        }
+        let body_text = block_code(contents)
+        return null when body_text == null
+        code += f"for ({head}) " + body_text + " "
       }
       model.ForEach(kind, target, source, contents) => {
         var head = ""
         if let .Declared(binding, declarators) = target {
-          head = declaration_code(binding, declarators)?
+          let text = declaration_code(binding, declarators)
+          return null when text == null
+          head = text
         } else if let .Existing(value) = target {
-          head = expression_code(value)?
+          let text = expression_code(value)
+          return null when text == null
+          head = text
         }
         let word = if kind == .IterateKeys { "in" } else { "of" }
         let awaiting = if kind == .AwaitValues { "await " } else { "" }
-        code += f"for {awaiting}({head} {word} " + expression_code(source)? + ") " + block_code(contents)? + " "
+        let src = expression_code(source)
+        return null when src == null
+        let body_text = block_code(contents)
+        return null when body_text == null
+        code += f"for {awaiting}({head} {word} " + src + ") " + body_text + " "
       }
       model.Break => { code += "break; " }
       model.Continue => { code += "continue; " }
-      model.LocalFunction(function) => { code += function_code_value(function)? + " " }
-      model.LocalClass(name, declaration) => { code += class_code(name, declaration)? + " " }
-      model.ExportAssignment(assigned) => { code += "export = " + expression_code(assigned)? + "; " }
-      model.ExportDefaultValue(assigned) => { code += "export default " + expression_code(assigned)? + "; " }
-      model.ExportDefaultFunction(function) => { code += "default " + function_code_value(function)? + " " }
-      model.IfElse(condition, consequent, alternative) => { code += "if (" + expression_code(condition)? + ") " + block_code(consequent)? + " else " + block_code(alternative)? + " " }
+      model.LocalFunction(function) => {
+        let text = function_code_value(function)
+        return null when text == null
+        code += text + " "
+      }
+      model.LocalClass(name, declaration) => {
+        let text = class_code(name, declaration)
+        return null when text == null
+        code += text + " "
+      }
+      model.ExportAssignment(assigned) => {
+        let text = expression_code(assigned)
+        return null when text == null
+        code += "export = " + text + "; "
+      }
+      model.ExportDefaultValue(assigned) => {
+        let text = expression_code(assigned)
+        return null when text == null
+        code += "export default " + text + "; "
+      }
+      model.ExportDefaultFunction(function) => {
+        let text = function_code_value(function)
+        return null when text == null
+        code += "default " + text + " "
+      }
+      model.IfElse(condition, consequent, alternative) => {
+        let cond = expression_code(condition)
+        return null when cond == null
+        let then_text = block_code(consequent)
+        return null when then_text == null
+        let else_text = block_code(alternative)
+        return null when else_text == null
+        code += "if (" + cond + ") " + then_text + " else " + else_text + " "
+      }
       model.Try(attempt, handler, cleanup) => {
-        code += "try " + block_code(attempt)? + " "
-        if let clause = handler {
+        let attempt_text = block_code(attempt)
+        return null when attempt_text == null
+        code += "try " + attempt_text + " "
+        let clause = handler
+        if clause != null {
           var caught = ""
-          if let binding = clause.binding {
-            caught = pattern_code(binding)?
-            if let fallback = clause.fallback { caught += " = " + expression_code(fallback)? }
+          let binding = clause.binding
+          if binding != null {
+            let text = pattern_code(binding)
+            return null when text == null
+            caught = text
+            let fallback = clause.fallback
+            if fallback != null {
+              let value = expression_code(fallback)
+              return null when value == null
+              caught += " = " + value
+            }
           }
           code += if caught == "" { "catch " } else { "catch (" + caught + ") " }
-          code += block_code(clause.body)? + " "
+          let caught_body = block_code(clause.body)
+          return null when caught_body == null
+          code += caught_body + " "
         }
-        if let final = cleanup { code += "finally " + block_code(final)? + " " }
+        let final = cleanup
+        if final != null {
+          let final_text = block_code(final)
+          return null when final_text == null
+          code += "finally " + final_text + " "
+        }
       }
       model.ReturnVoid => { code += "return; " }
       model.EmptyStatement => { code += "; " }
-      model.Reassign(target, right) => { code += f"{target} = " + expression_code(right)? + "; " }
-      model.Conditional(condition, nested) => { code += "if (" + expression_code(condition)? + ") " + block_code(nested)? + " " }
-      model.ReturnValue(value) => { code += "return " + expression_code(value)? + "; " }
-      model.ThrowValue(value) => { code += "throw " + expression_code(value)? + "; " }
+      model.Reassign(target, right) => {
+        let text = expression_code(right)
+        return null when text == null
+        code += f"{target} = " + text + "; "
+      }
+      model.Conditional(condition, nested) => {
+        let cond = expression_code(condition)
+        return null when cond == null
+        let body_text = block_code(nested)
+        return null when body_text == null
+        code += "if (" + cond + ") " + body_text + " "
+      }
+      model.ReturnValue(value) => {
+        let text = expression_code(value)
+        return null when text == null
+        code += "return " + text + "; "
+      }
+      model.ThrowValue(value) => {
+        let text = expression_code(value)
+        return null when text == null
+        code += "throw " + text + "; "
+      }
       model.Evaluate(written) => {
         let value = called_function(written)
-        let text = expression_code(value)?
+        let text = expression_code(value)
+        return null when text == null
         code += (if text.starts_with("{") or text.starts_with("function ") or text.starts_with("function(") or text.starts_with("function*") or text.starts_with("async function") { "(" + text + ")" } else { text }) + "; "
       }
-      model.Switch(subject, contents) => { code += "switch (" + expression_code(subject)? + ") " + block_code(model.inline(contents))? + " " }
-      model.Case(test) => { code += "case " + expression_code(test)? + ": " }
+      model.Switch(subject, contents) => {
+        let subj = expression_code(subject)
+        return null when subj == null
+        let body_text = block_code(model.inline(contents))
+        return null when body_text == null
+        code += "switch (" + subj + ") " + body_text + " "
+      }
+      model.Case(test) => {
+        let text = expression_code(test)
+        return null when text == null
+        code += "case " + text + ": "
+      }
       model.DefaultCase => { code += "default: " }
-      model.NestedBlock(contents) => { code += block_code(contents)? + " " }
+      model.NestedBlock(contents) => {
+        let text = block_code(contents)
+        return null when text == null
+        code += text + " "
+      }
       model.BreakTo(label) => { code += f"break {label}; " }
       model.ContinueTo(label) => { code += f"continue {label}; " }
-      model.Labeled(label, labeled) => { code += f"{label}: " + (if statements_code(labeled)? == "" { "; " } else { statements_code(labeled)? }) }
-      else => { return Err(Unsupported) }
+      model.Labeled(label, labeled) => {
+        let inner = statements_code(labeled)
+        return null when inner == null
+        code += f"{label}: " + (if inner == "" { "; " } else { inner })
+      }
+      else => { return null }
     }
   }
-  Ok(code)
+  code
 }
 
 pure parameter_code(inputs: List[model.Parameter]) -> Str {
@@ -1070,13 +1523,15 @@ pure parameter_code(inputs: List[model.Parameter]) -> Str {
   parameters.join(", ")
 }
 
-pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Result[Str, Failure] {
+pure function_code(name: Str, signature: model.Signature, body: model.FunctionBody) -> Str? {
   var code = f"export function {name}(" + parameter_code(signature.parameters) + ") { "
   for action in body.actions {
     if let local = action.binding { code += f"const {local} = " }
-    code += expression_code(action.call)? + "; "
+    let text = expression_code(action.call)
+    return null when text == null
+    code += text + "; "
   }
-  Ok(code + f"return {body.returned}; " + "}")
+  code + f"return {body.returned}; " + "}"
 }
 
 ## Emit a setter after the caller has resolved its target and parameter names.
@@ -1096,6 +1551,7 @@ pure line_feeds(raw: Str) -> Str {
 }
 
 pure line_breaks(code: Str) -> Int {
+  return code.split("\n").len() - 1 when "\u{2028}" not in code and "\u{2029}" not in code
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
@@ -1491,16 +1947,16 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       else => { return Err(Unsupported) when overload != null }
     }
     let clause = clause_kind(stmt.kind)
-    let grouped = if clause { file.statements[position..group_end(file.statements, position)] } else { [] }
-    consumed = position + grouped.len()
-    let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
-    let {name, value, specifier: spec, ..} = stmt
     var code = ""
     var class_decl: model.ClassImplementation? = null
     if clause {
+      let grouped = file.statements[position..group_end(file.statements, position)]
+      consumed = position + grouped.len()
+      let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
       code = clause_code(members, linked, uses, locals, types, imports, hoist, slots, kept)?
       continue when code == ""
     } else {
+      let {name, value, specifier: spec, ..} = stmt
       match stmt.kind {
         model.TemplateInterface(_) | .Declare(_) | .Generic(_) | .Interface(_) | .NamespaceExport => { continue }
         model.AmbientInterface(_) => {
@@ -1525,13 +1981,21 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
           if linked { prefix = "" }
           code = f"{prefix}function {name}({value}) " + "{ return " + value + "; }"
         }
-        model.ArrowLet(arrow) => { code = arrow_code(name, arrow)? }
+        model.ArrowLet(arrow) => {
+          let text = arrow_code(name, arrow)
+          return Err(Unsupported) when text == null
+          code = text
+        }
         model.Implementation(implementation) => {
           let prefix = if implementation.default_export { "export default " } else { "export " }
-          code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + block_code(implementation.body)?
+          let body_text = block_code(implementation.body)
+          return Err(Unsupported) when body_text == null
+          code = prefix + f"function {name}(" + parameter_code(implementation.parameters) + ") " + body_text
         }
         model.ClassDeclared(declaration) => {
-          code = class_code(name, declaration)?
+          let text = class_code(name, declaration)
+          return Err(Unsupported) when text == null
+          code = text
           class_decl = declaration
         }
         model.ModuleStatement(exported, statement) => {
@@ -1544,14 +2008,17 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
               code = prefix + f"var {own} = " + path.join(".") + ";"
             }
             else => {
-              let body = statements_code([statement])?
+              let body = statements_code([statement])
+              return Err(Unsupported) when body == null
               code = prefix + (if body.ends_with(" ") { body.byte_slice(0, body.byte_len() - 1) } else { body })
             }
           }
         }
         model.DefaultFunction(function) => {
           return Err(Unsupported) when linked
-          code = "export default " + function_code_value(function)?
+          let text = function_code_value(function)
+          return Err(Unsupported) when text == null
+          code = "export default " + text
         }
         model.ExportDefault(expression) => {
           if let .ReadName(local) = expression {
@@ -1561,13 +2028,20 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
           if hoist == .Member {
             continue when expression is .ReadName(_) and slots.default_name == ""
             return Err(Unsupported) when slots.default_name == "" or anonymous_definition(expression)
-            code = f"const {slots.default_name} = " + expression_code(expression)? + ";"
+            let text = expression_code(expression)
+            return Err(Unsupported) when text == null
+            code = f"const {slots.default_name} = " + text + ";"
           } else {
-            let printed = expression_code(expression)?
+            let printed = expression_code(expression)
+            return Err(Unsupported) when printed == null
             code = "export default " + (if printed.starts_with("class ") or printed.starts_with("function ") or printed.starts_with("function(") or printed.starts_with("function*") or printed.starts_with("async function") { "(" + printed + ")" } else { printed }) + ";"
           }
         }
-        model.ExportFunction(signature, body) => { code = function_code(name, signature, body)? }
+        model.ExportFunction(signature, body) => {
+          let text = function_code(name, signature, body)
+          return Err(Unsupported) when text == null
+          code = text
+        }
         model.ExportLet(number) => {
           return Err(Unsupported) when linked or name in ["eval", "arguments"]
           code = f"export let {name} = {number};"
@@ -1649,7 +2123,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     previous = point
     mapped_line = point.line
     mapped_column = point.column
-    let starts = [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end]
+    let starts = if file.template_breaks.is_empty() { no_offsets } else { [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end] }
     for index in range(line_breaks(code)) {
       var next_line = mapped_line + 1
       if index < starts.len() {
@@ -2337,9 +2811,10 @@ pure cjs_unique(base: Str, taken: List[Str]) -> Str {
   f"{stem}{number}"
 }
 
-pure cjs_line(item: model.FunctionStatement) -> Result[Str, Failure] {
-  let code = statements_code([item])?
-  Ok(if code.ends_with(" ") { code.byte_slice(0, code.byte_len() - 1) } else { code })
+pure cjs_line(item: model.FunctionStatement) -> Str? {
+  let code = statements_code([item])
+  return null when code == null
+  if code.ends_with(" ") { code.byte_slice(0, code.byte_len() - 1) } else { code }
 }
 
 pure cjs_import_equals(stmt: model.Statement) -> Bool {
@@ -2807,14 +3282,18 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
             if !targets.is_empty() {
               if let .Apply(callee, _) = value {
                 guard let mapped = cjs_statement(.Evaluate(.Apply(callee, [cjs_exported_object(name, targets)])), rename) else { return Err(Unsupported) }
-                lines += [cjs_line(mapped)?]
+                let line = cjs_line(mapped)
+                return Err(Unsupported) when line == null
+                lines += [line]
                 continue
               }
             }
           }
         }
         guard let mapped = cjs_statement(inner, rename) else { return Err(Unsupported) }
-        lines += [cjs_line(mapped)?]
+        let line = cjs_line(mapped)
+        return Err(Unsupported) when line == null
+        lines += [line]
         continue
       }
       continue when inner is .Erased(_, _) or inner is .OverloadSignature(_) or inner is .AmbientGlobal(_) or inner is .AmbientModule(_, _)
@@ -2826,7 +3305,9 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
           if let expression = combined {
             let evaluated: model.FunctionStatement = .Evaluate(expression)
             guard let mapped = cjs_statement(evaluated, rename) else { return Err(Unsupported) }
-            lines += [cjs_line(mapped)?]
+            let line = cjs_line(mapped)
+            return Err(Unsupported) when line == null
+            lines += [line]
           }
           continue
         }
@@ -2840,11 +3321,15 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
           }
           guard let mapped = cjs_value(initializer, rename) else { return Err(Unsupported) }
           if mapped is .FunctionExpression(_) or mapped is .ClassExpression(_, _) {
-            lines += [f"{variable_keyword(binding)} {name} = " + expression_code(mapped)? + ";"]
+            let text = expression_code(mapped)
+            return Err(Unsupported) when text == null
+            lines += [f"{variable_keyword(binding)} {name} = " + text + ";"]
             lines += [f"exports.{name} = {name};"]
             continue
           }
-          assigns += [f"exports.{name} = " + expression_code(mapped)?]
+          let text = expression_code(mapped)
+          return Err(Unsupported) when text == null
+          assigns += [f"exports.{name} = " + text]
         }
         if !assigns.is_empty() { lines += [assigns.join(", ") + ";"] }
         continue
@@ -2853,14 +3338,18 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
         var named = function
         named.name = locals[position]
         guard let mapped = cjs_function(named, rename) else { return Err(Unsupported) }
-        lines += [cjs_line(.LocalFunction(mapped))?]
+        let line = cjs_line(.LocalFunction(mapped))
+        return Err(Unsupported) when line == null
+        lines += [line]
         continue
       }
       return Err(Unsupported)
     }
     if let .ExportDefault(value) = kind {
       guard let mapped = cjs_value(value, rename) else { return Err(Unsupported) }
-      lines += ["exports.default = " + expression_code(mapped)? + ";"]
+      let text = expression_code(mapped)
+      return Err(Unsupported) when text == null
+      lines += ["exports.default = " + text + ";"]
       continue
     }
     if let .ExportInteger(_) = kind {
@@ -2878,14 +3367,18 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     if let .ClassDeclared(declaration) = kind {
       guard let mapped = cjs_class(declaration, rename) else { return Err(Unsupported) }
       let local = if locals[position] != "" { locals[position] } else { stmt.name }
-      lines += [class_code(local, mapped)?]
+      let text = class_code(local, mapped)
+      return Err(Unsupported) when text == null
+      lines += [text]
       if after[position] != "" { lines += [after[position]] }
       continue
     }
     if let .Implementation(implementation) = kind {
       let bound = [parameter.name for parameter in implementation.parameters if parameter.kind != .ThisParameter]
       guard let body = cjs_suite(implementation.body, cjs_without(rename, bound)) else { return Err(Unsupported) }
-      lines += [f"function {stmt.name}(" + parameter_code(implementation.parameters) + ") " + block_code(body)?]
+      let body_text = block_code(body)
+      return Err(Unsupported) when body_text == null
+      lines += [f"function {stmt.name}(" + parameter_code(implementation.parameters) + ") " + body_text]
       continue
     }
     if let .ExportProcedure(procedure) = kind {
@@ -2896,7 +3389,9 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       var named = function
       named.name = locals[position]
       guard let mapped = cjs_function(named, rename) else { return Err(Unsupported) }
-      lines += [cjs_line(.LocalFunction(mapped))?]
+      let line = cjs_line(.LocalFunction(mapped))
+      return Err(Unsupported) when line == null
+      lines += [line]
       continue
     }
     if let .Constant(call) = kind {
