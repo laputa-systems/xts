@@ -322,6 +322,12 @@ command = ["xsh", "tests/sourcemap.xsh"]
 level = "local"
 timeout = 60
 
+[checks.locations]
+needs = ["check"]
+command = ["xsh", "tests/locations.xsh"]
+level = "local"
+timeout = 60
+
 [checks.binder]
 needs = ["check"]
 command = ["xsh", "tests/binder.xsh"]
