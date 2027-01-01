@@ -42,7 +42,7 @@ print (json.encode({path: installed.path.display(), identity: installed.identity
 # receipt contract, bracket the same hash with stable regular-file metadata.
 # This is an observation in owned scratch, not a retained immutable handle.
 proc observe_binary(output: Path, contract: Str) -> Result[ObservedBinary, Error] {
-  if contract == "legacy-v1" { return ObservedBinary(hash.sha256(output)?.hex(), null) }
+  return ObservedBinary(hash.sha256(output)?.hex(), null) when contract == "legacy-v1"
   guard contract == "output-size-v1" else { fail "unknown native build receipt contract" }
   let before = fs.stat(output, follow_symlinks: false)?
   guard before.kind == "file" and before.size > 0 and output.resolve()? == output and output.executable() else {
