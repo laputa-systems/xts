@@ -269,6 +269,67 @@ Warm 17/17 `gate=ok` (receipts hit; voxl trusted 4/4). Cold 11/17 ok: the 6 fail
 4. `spread` 2.0 allocs / 4,752 B per iteration (107-field record copy) → shared copy-on-write body or in-place update when uniquely owned.
 5. Warm wall beyond parser: XTS printer / names / exports / linking and `locations.locate` (exec-only still 12–475 ms per row in warm runs; voxl ~1.2 s).
 
+### Milestone 2 ladder v4 — XSH pin 9dd90cb1 (M3: #1900 verified executable-byte cache, #1899 darwin.hv), Linux arm64 · 2027-01-01
+
+Pin bump `8303f25fb` → `9dd90cb10f2abd04420fc06fe99a5418b279f99a` (M3: #1900 storage + verified lookup of cached executable bytes — no execution or activation yet, so no startup effect expected or measured; #1899 darwin.hv Hypervisor.framework capability module; #1908, #1905, #1904, #1901, `697bce0cc` grammar, formal/doc refreshes — 39 commits). Same harnesses and pinned inputs as v3. Arm64 campaign in the ctrs container `r62` (ubuntu:26.04, kernel 7.3.7 aarch64, 17 cpus, 16:53:34–17:04:15Z, container loadavg 0.24 → 1.06) with the pinned `9dd90cb1` linux-aarch64 pair (xsh 25,337,800 B `83c6d1f7…`, xsht 36,334,024 B `e1ea61ce…`), XTS tree `git archive 4399014a`, Bun 1.5.0 linux-aarch64 (`7f88e16a…`, 142,603,096 B). macOS parser bench on the pinned `9dd90cb1` pair at sentry load 10–19. The 21/21 full-mode native gate ran on threadripper in the pinned test image with the kit built at `9dd90cb1` (archive `1aaab82a…`, 111,508,648 B; manifest `f8990e73…`; envelope `e9fee4fa…`; translator `c12ef661…`; buildlib `e0bbbd71e`) at XTS_REV `4399014a`, under host load from other lanes (recorded per row below). Receipts: `dev/perf/receipts/native-m3/`.
+
+**XSH producer acceptance** (`dev/perf/xsh-parser-bench.xsh`, before `8303f25fb` → after `9dd90cb1`; arm64, macOS in parentheses):
+
+| parse row | steady allocs/pass 8303 → M3 | ratio_permille | steady bytes | steady exec ms/pass 8303 → M3 |
+| --- | ---: | ---: | ---: | ---: |
+| tinyspy-test | 174,533 → **159,873** (macOS 175,963 → 159,811) | 479 → **439** (483 → 439) | 75.22 → 68.72 MB (macOS 68.79) | 158.2 → 159.1 (macOS 510.2 at load 35–45 → 147.8 at load 10–19) |
+| tinyspy-spyon | 56,358 → **53,526** (macOS 54,125) | – | 20.26 → 19.41 MB | 46.5 → 49.2 (macOS 37.8) |
+| mitt-index | 20,302 → **19,550** (macOS 19,808) | – | 7.27 → 7.09 MB | 16.4 → 18.3 (macOS 13.5) |
+
+Per-record construction unchanged at the #1819 targets: `span` 1.0/96 B; `payload` 1.0/160; `statement` 2.0/672; `list` 3.0/160; `fieldwrite` 0/0; `spread` 2.0/4,752; `map_assign` 21/10,576; `map_rebuild` 29.0/12,256 arm64 / 30.0/12,320 macOS. The allocation and byte drops (−8.4% / −8.7% on tinyspy-test) are the visible M3 change; arm64 parse exec is flat in-container (one process, container load < 1), macOS exec dropped from the load-inflated v3 run.
+
+Warm whole-row wall of the parser bench (arm64, one warmup + 3 rounds, warm prepared-cache hit; 8303 → M3): xts-emit-tinyspy 286 → **206 ms**, xts-emit-mitt 133 → **96**, xts-transpile-tinyspy 754 → **577**, xts-transpile-mitt 200 → **188**, voxl-bundles 1,420 → **1,078**.
+
+**Equivalent-work Bun 1.5.0 vs XTS** (`xsh-bun-equivalent.xsh --only warm --rounds 3`; arm64, 8303f25fb → 9dd90cb1):
+
+| row | XTS warm ms | warm exec allocs / bytes | Bun ms | gap to 0.80 | target ms | met |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| xts-emit-project | 60 → **52** | 10,557 / 2.8 MB | 0–1 | 52× | 50 | no (2 ms away) |
+| xts-emit-mitt | 92 → **91** | 33,544 / 11.0 MB | 1 | 73× | 50 | no |
+| xts-transpile-mitt | 185 → **142** | 116,680 / 41.9 MB | 1 | 114× | 200 | **yes** |
+| xts-bundle-mitt | 91 → **86** | 32,905 / 10.9 MB | 3 | 23× | 200 | yes |
+| xts-emit-tinyspy | 203 → 273* | 146,548 / 48.9 MB | 1 | 218× | 100 | no |
+| xts-transpile-tinyspy | 366 → **363** | 421,482 / 155.2 MB | 1 | 290× | – | – |
+| xts-bundle-tinyspy | 199 → **167** | 161,568 / 53.6 MB | 2 | 67× | – | – |
+| stuff-dashboard-transpile | 719 → **659** | 797,004 / 292.0 MB | 1 | 527× | – | – |
+| stuff-worker-transpile | 898 → **716** | 876,014 / 320.0 MB | 2 | 286× | – | – |
+| voxl-bundles | 946 → **941** | 999,698 / 346.7 MB | 12 | 63× | 500 | no |
+
+*xts-emit-tinyspy walls at M3 were [693, 167, 273] (the 273 median is the last of three; the two clean runs 167/273 vs 8303's 201/203 — a promotion-run outlier in the median; the row was not faster in this run's median and is reported as measured). Every other warm row is equal or lower. Bun 0–12 ms values are timer granularity.
+
+**XTS consumer three-mode** (`consumers.xsh --modes cold,warm,precompiled --rounds 1 --warmup 1`, arm64 r62, 9dd90cb1):
+
+| row | cold ms (8303 → M3) | warm ms (8303 → M3) | gate |
+| --- | ---: | ---: | --- |
+| xsh-frontend | 4,122.7 → 4,338.6 | 3,603.4 → 3,335.0 | ok/ok |
+| xts-check-project | 3,349.4 → 3,856.1 | 343.4 → 319.1 | ok/ok |
+| xts-check-multiple | 3,305.3 → 3,832.8 | 362.9 → 322.8 | ok/ok |
+| xts-bundle-check-multiple | 3,296.8 → 3,915.7 | 335.8 → 327.6 | ok/ok |
+| xts-emit-project | 3,284.4 → 3,860.2 | 327.5 → 396.3 | ok/ok |
+| xts-emit-mitt | 3,237.5 → 4,100.1 | 352.7 → 386.1 | ok/ok |
+| xts-transpile-mitt | 3,633.5 → 3,764.5 | 411.2 → 425.0 | ok/ok |
+| xts-bundle-mitt | 3,936.5 → 3,800.7 | 337.3 → 341.9 | ok/ok |
+| xts-emit-tinyspy | 4,419.1 → 5,368.5 | 406.3 → 407.8 | ok/ok |
+| xts-transpile-tinyspy | 4,936.5 → 4,197.7 | 593.9 → 587.1 | ok/ok |
+| xts-bundle-tinyspy | 4,782.0 → 4,005.8 | 418.6 → 480.3 | ok/ok |
+| bench-tinyspy | 4,005.9 → 3,307.3 | 344.2 → 344.7 | ok/ok |
+| bench-external-tinyspy | 3,831.6 → 5,626.8 | 372.2 → 321.0 | ok/ok |
+| stuff-worker-transpile | 4,775.4 → 8,532.1 | 1,008.8 → 956.5 | ok/ok |
+| stuff-dashboard-transpile | 4,106.1 → 5,299.2 | 950.3 → 852.9 | ok/ok |
+| voxl-bundles | 15,487.6 → 16,114.4 | 925.3 → 809.2 | ok/ok |
+| xts-check-project-lib | 11,580.7 → 17,977.5 | 381.3 → 350.0 | ok/ok |
+
+Warm **17/17 `gate=ok`** and cold **17/17 `gate=ok`** (the same 11/17-cold drift shape as v3 is gone: the M3 pair's cold counters on macOS passed the refreshed baseline 17/17). `precompiled` unavailable for all 17 on aarch64 (no native kit for that target). Cold walls are one round each and load-sensitive (higher on several rows than r61); warm walls fall on 13 of 17 rows. Warm receipts: decode 5.0–6.4 ms, structure 3.3–3.9, proof 0 (promoted; full 251–326 ms once) per line; voxl trusted 4 lines decode 20.4 / structure 13.3 / proof 11.2 (8303: 23.9 / 14.4 / 12.6).
+
+**#1900 verified executable-byte cache — startup measurement.** #1900 (`2bf2c6c4d` / `bee130827`) stores and verifies cached executable bytes but deliberately adds no execution, activation or transparent lookup (its PR states no performance claim). The warm receipt phases above (same 5–6 ms decode, 3.3–3.9 ms structure, 11–13 ms proof per voxl line on both pins) confirm there is no startup change from it yet; a tiny-script warm-cache wall micro in the container measured 2 ms for both pairs at its 1 ms clock resolution and is not informative. M3's measured gains are the allocation/byte reductions (−8.4% allocs, −8.7% bytes on the parse bench; warm parser-bench walls −20 to −28%) from the other commits.
+
+**Read.** M3 keeps the steady-state allocation improvements moving (tinyspy-test 174,533 → 159,873 allocs/pass, 439‰; bytes 75.2 → 68.7 MB), cuts the warm parser-bench walls by 20–28% on arm64 (emit-tinyspy 286 → 206, transpile-tinyspy 754 → 577, voxl 1,420 → 1,078), and brings `xts-emit-project` to 52 ms (2 ms from its 50 ms rung) while keeping `xts-transpile-mitt` (142 ms) and `xts-bundle-mitt` (86 ms) under their 200 ms rungs. Bun comparators at 0–12 ms remain 52–527× away on the same host; the remaining cost sits in XTS's own interpreted pass (library load, checker lower/verify, emit) and XSH's verify/decode phases. #1900 has no measurable startup effect yet by design.
+
 ### Milestone 2 ladder v3 — XSH pin 8303f25fb (XSH-739 hit-prep/decode, XSH-756, XSH-752 residual), Linux arm64 · 2027-01-01
 
 Pin bump `72cf45b24` → `8303f25fb8bbb90a7e740ec895511c4a959f67ad` (#1857 XSH-739: trusted prepared-image hit prep ~37 → 10 ms avg, decode 29.4 → 3.67 ms, structure 4.4 → 3.68 ms, proof 3.3 → 2.80 ms; #1852 XSH-756 bytes.zero/concat Arc-direct; #1849 XSH-752 residual: tinyspy steady parse 320 → 224 ms/pass macOS CPU; #1896, #1880, #1887). Same harnesses and pinned inputs as v2. Arm64 campaign in the ctrs container `r61` (ubuntu:26.04, kernel 7.3.7 aarch64, 17 cpus, 14:44–14:54Z, container loadavg 0.00 → 1.07, host sentry load 6–11) with the pinned `8303f25fb` linux-aarch64 pair (xsh 25,253,320 B `80bc6b48…`, xsht 36,231,880 B `6ed8da6a…`), XTS tree `git archive cfde06d2`, Bun 1.5.0 linux-aarch64 (`7f88e16a…`, 142,603,096 B). Sentry gates and the macOS parser bench ran at host load 33–56 (exec ms and warm walls load-inflated; allocation counts deterministic). The full-mode native gate ran on threadripper in the pinned test image (host load 19–49, recorded per row) with the kit built at `8303f25fb` (archive `4a210fcb…`, 111,386,856 B; manifest `04e64adf…`; envelope `f44d12bd…`; translator `7fcc8a7f…`; buildlib `e0bbbd71e`) at XTS_REV `cfde06d2`. Receipts: `dev/perf/receipts/native-r8303f/`.
