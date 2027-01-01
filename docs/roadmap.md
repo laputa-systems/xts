@@ -330,6 +330,20 @@ Warm **17/17 `gate=ok`** and cold **17/17 `gate=ok`** (the same 11/17-cold drift
 
 **Read.** M3 keeps the steady-state allocation improvements moving (tinyspy-test 174,533 → 159,873 allocs/pass, 439‰; bytes 75.2 → 68.7 MB), cuts the warm parser-bench walls by 20–28% on arm64 (emit-tinyspy 286 → 206, transpile-tinyspy 754 → 577, voxl 1,420 → 1,078), and brings `xts-emit-project` to 52 ms (2 ms from its 50 ms rung) while keeping `xts-transpile-mitt` (142 ms) and `xts-bundle-mitt` (86 ms) under their 200 ms rungs. Bun comparators at 0–12 ms remain 52–527× away on the same host; the remaining cost sits in XTS's own interpreted pass (library load, checker lower/verify, emit) and XSH's verify/decode phases. #1900 has no measurable startup effect yet by design.
 
+
+**Full-mode native gate at the 9dd90cb1 kit** (threadripper, pinned test image, `consumers.xsh --modes cold,warm,precompiled --workload <row> --native-kit-plan plan.json --rounds 3 --warmup 1`, fresh install per row, XTS_REV `4399014a`; wall/cpu ms medians; host load before rows 5.9–16.2, much quieter than unit 43's 18.8–48.1):
+
+| row | cold | warm | precompiled | gate |
+| --- | ---: | ---: | ---: | --- |
+| `xts-emit-project` | 4,737.2 / 4,737.3 | 56.5 / 54.6 | 53.9 / 53.5 | ok/ok/ok |
+| `xts-emit-tinyspy` | 5,005.3 / 5,027.7 | 207.7 / 208.0 | 146.8 / 146.2 | ok/ok/ok |
+| `xts-transpile-tinyspy` | 5,092.0 / 5,108.0 | 476.6 / 476.4 | 343.3 / 342.5 | ok/ok/ok |
+| `xts-bundle-tinyspy` | 5,139.5 / 5,161.0 | 206.6 / 207.0 | 150.5 / 150.0 | ok/ok/ok |
+| `stuff-worker-transpile` | 5,461.2 / 5,481.9 | 912.7 / 910.6 | 773.1 / 768.5 | ok/ok/ok |
+| `stuff-dashboard-transpile` | 7,041.2 / 7,056.9 | 973.6 / 971.0 | 612.7 / 611.2 | ok/ok/ok |
+| `voxl-bundles` | 20,817.4 / 20,868.7 | 1,163.7 / 1,163.3 | 773.7 / 771.0 | ok/ok/ok |
+
+21/21 cells `gate=ok`, `differences: []`; RSS ~1.45 GB in every mode (unchanged). The gate proves parity of the M3 pin and kit; the precompiled walls are far below unit 43's load-inflated numbers (emit-project 108.7 → 53.9, emit-tinyspy 280.3 → 146.8, voxl 1,833.8 → 773.7) partly because the host was much quieter. Warm receipt phases at the M3 kit: decode 6.0–7.0 ms, structure 3.9–4.6, proof 4.0–4.4 per line (voxl 4 lines: 24.5 / 16.6 / 16.0), vs the 8303 kit at unit 43 (decode 8.3–9.8, structure 5.7–7.0, proof 5.2–6.3; voxl 27.3 / 21.1 / 19.7, at load 19–49). #1900's cache is not activated on any path (storage and verified lookup only), so these deltas are not attributed to it.
 ### Milestone 2 ladder v3 — XSH pin 8303f25fb (XSH-739 hit-prep/decode, XSH-756, XSH-752 residual), Linux arm64 · 2027-01-01
 
 Pin bump `72cf45b24` → `8303f25fb8bbb90a7e740ec895511c4a959f67ad` (#1857 XSH-739: trusted prepared-image hit prep ~37 → 10 ms avg, decode 29.4 → 3.67 ms, structure 4.4 → 3.68 ms, proof 3.3 → 2.80 ms; #1852 XSH-756 bytes.zero/concat Arc-direct; #1849 XSH-752 residual: tinyspy steady parse 320 → 224 ms/pass macOS CPU; #1896, #1880, #1887). Same harnesses and pinned inputs as v2. Arm64 campaign in the ctrs container `r61` (ubuntu:26.04, kernel 7.3.7 aarch64, 17 cpus, 14:44–14:54Z, container loadavg 0.00 → 1.07, host sentry load 6–11) with the pinned `8303f25fb` linux-aarch64 pair (xsh 25,253,320 B `80bc6b48…`, xsht 36,231,880 B `6ed8da6a…`), XTS tree `git archive cfde06d2`, Bun 1.5.0 linux-aarch64 (`7f88e16a…`, 142,603,096 B). Sentry gates and the macOS parser bench ran at host load 33–56 (exec ms and warm walls load-inflated; allocation counts deterministic). The full-mode native gate ran on threadripper in the pinned test image (host load 19–49, recorded per row) with the kit built at `8303f25fb` (archive `4a210fcb…`, 111,386,856 B; manifest `04e64adf…`; envelope `f44d12bd…`; translator `7fcc8a7f…`; buildlib `e0bbbd71e`) at XTS_REV `cfde06d2`. Receipts: `dev/perf/receipts/native-r8303f/`.

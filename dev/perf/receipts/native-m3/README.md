@@ -14,4 +14,6 @@ macOS parser bench (`dev/perf/xsh-parser-bench.xsh --json`, 16:23–16:25Z, host
 
 Full-mode gate (threadripper, x86_64 Linux, pinned test image, XTS_REV `4399014a2f331b28065d4ab8ad03a23904970550`, kit at `9dd90cb1`):
 
-- the seven per-row gate reports (one `consumers.xsh --modes cold,warm,precompiled --workload <row> --native-kit-plan plan.json --rounds 3 --warmup 1 --json <file>` per row, fresh install cache before each row), named as in `native-r8303f/`.
+- `xts-emit-project.json`, `xts-emit-tinyspy.json`, `xts-transpile-tinyspy.json`, `xts-bundle-tinyspy.json`, `stuff-worker-transpile.json`, `stuff-dashboard-transpile.json`, `voxl-bundles.json` — one `dev/perf/consumers.xsh --modes cold,warm,precompiled --workload <row> --native-kit-plan plan.json --rounds 3 --warmup 1 --json <file>` per row, fresh install cache before each row (installation `publish`), at XTS_REV `4399014a`; 21/21 cells `gate=ok`, `differences: []`, host load 5.9–16.2 per row recorded in `host_before`.
+
+Run identity: XSH revision `9dd90cb10f2abd04420fc06fe99a5418b279f99a`; kit archive `1aaab82ad31312d08242ad0dff57bd406ce0c153019b7388d942d1efbba55267` (111,508,648 B); manifest `f8990e73ded3c3542e478deca74b736c4751bb22e5f03b04051419f3d16d7ff2`; envelope `e9fee4fad53c8de7bf025ada26f7400afda442fa60faff0b6f4100e063d1be9f`; translator `c12ef6611ebd5550ff5bd4fdce7676d8941ac719358b77bb89c29384a4bbfb77`; buildlib `e0bbbd71e5cd40cd2f9ae8e6d2f4e126bd73233e`.
