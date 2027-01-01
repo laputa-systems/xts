@@ -9,6 +9,11 @@ export type Output = {code: Str, mappings: Str}
 
 type Lines = {lines: List[Str], segments: List[Str]}
 
+# One character per base64 VLQ digit, so a digit is a table read rather than a slice of the alphabet.
+const vlq_chars = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "/"]
+# The empty list a statement without template breaks reads instead of building one.
+const no_offsets: List[Int] = []
+
 enum Hoist { Whole, Member, Entry }
 
 ## What a bundle gives one of its modules: the name its default export expression is bound to, and the specifier each import of a file outside the bundle is written with.
@@ -18,18 +23,21 @@ export type Slots = {default_name: Str, outside: Map[Str], rewrite: Bool, preser
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
 
 pure vlq(delta: Int) -> Str {
-  let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
   var n = delta * 2
   if n < 0 { n = 1 - n }
-  var encoded = ""
-  loop {
+  return vlq_chars[n] when n < 32
+  let low = vlq_chars[n % 32 + 32]
+  n = n / 32
+  return low + vlq_chars[n] when n < 32
+  let mid = vlq_chars[n % 32 + 32]
+  n = n / 32
+  var encoded = low + mid
+  while n > 0 {
     var digit = n % 32
     n = n / 32
     if n > 0 { digit += 32 }
-    encoded += alphabet[digit..digit + 1]
-    break when n == 0
+    encoded += vlq_chars[digit]
   }
-
   encoded
 }
 
@@ -1096,6 +1104,7 @@ pure line_feeds(raw: Str) -> Str {
 }
 
 pure line_breaks(code: Str) -> Int {
+  return code.split("\n").len() - 1 when "\u{2028}" not in code and "\u{2029}" not in code
   code.split("\n").len() + code.split("\u{2028}").len() + code.split("\u{2029}").len() - 3
 }
 
@@ -1491,16 +1500,16 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       else => { return Err(Unsupported) when overload != null }
     }
     let clause = clause_kind(stmt.kind)
-    let grouped = if clause { file.statements[position..group_end(file.statements, position)] } else { [] }
-    consumed = position + grouped.len()
-    let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
-    let {name, value, specifier: spec, ..} = stmt
     var code = ""
     var class_decl: model.ClassImplementation? = null
     if clause {
+      let grouped = file.statements[position..group_end(file.statements, position)]
+      consumed = position + grouped.len()
+      let members = [grouped[index] for index in range(grouped.len()) if position + index not in duplicate_imports]
       code = clause_code(members, linked, uses, locals, types, imports, hoist, slots, kept)?
       continue when code == ""
     } else {
+      let {name, value, specifier: spec, ..} = stmt
       match stmt.kind {
         model.TemplateInterface(_) | .Declare(_) | .Generic(_) | .Interface(_) | .NamespaceExport => { continue }
         model.AmbientInterface(_) => {
@@ -1649,7 +1658,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     previous = point
     mapped_line = point.line
     mapped_column = point.column
-    let starts = [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end]
+    let starts = if file.template_breaks.is_empty() { no_offsets } else { [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end] }
     for index in range(line_breaks(code)) {
       var next_line = mapped_line + 1
       if index < starts.len() {
