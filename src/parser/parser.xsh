@@ -103,6 +103,12 @@ const statement_words = ["return", "if", "else", "for", "while", "do", "switch",
 
 const type_prefix_words = ["keyof", "typeof", "readonly", "unique", "infer", "new", "abstract", "asserts", "is"]
 
+# The byte after a word token when trivia can follow: space, tab, newline, comment, `=` or non-ASCII.
+const trivia_bytes = [9, 10, 11, 12, 13, 32, 47, 61]
+# The same with `:` instead of `=`, for the `:` that can follow a word as a label.
+const colon_bytes = [9, 10, 11, 12, 13, 32, 47, 58]
+# The three word tokens that are literals.
+const literal_words = ["true", "false", "null"]
 const strict_reserved = ["implements", "interface", "let", "package", "private", "protected", "public", "static", "yield"]
 const object_modifiers = ["public", "private", "protected", "static", "readonly", "abstract", "declare", "override", "accessor", "export"]
 const property_modifiers = ["public", "private", "protected", "override", "readonly"]
@@ -918,7 +924,7 @@ pure type_member(state: scanner.Cursor, depth: Int, type_literal = false) -> Par
       let mark = s.deferred.len()
       s = expect(s, ":")
       let after_literal = scanner.scan(s)
-      let simple_literal = if after_literal.text in [";", ",", "}"] or after_literal.newline or after_literal.kind == .End { literal_type(s) } else { null }
+      let simple_literal = if (after_literal.text in [";", ",", "}"] or after_literal.newline or after_literal.kind == .End) and (s.kind == .Quoted or s.kind == .Integer or (s.kind == .Word and s.text in literal_words)) { literal_type(s) } else { null }
       if let literal = simple_literal {
         if path.is_empty() and s.diagnostics.is_empty() {
           member = .LiteralProperty(name, optional, literal)
@@ -1491,8 +1497,10 @@ pure primary_type(state: scanner.Cursor, depth: Int, conditional = true, dotted 
     return ParsedType(expect_token(nested.cursor, ")"), .ParenthesizedType(nested.target))
   }
   return template_type(state, depth) when state.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
-  let literal = literal_type(state)
-  return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
+  if state.kind == .Quoted or state.kind == .Integer or (state.kind == .Word and state.text in literal_words) {
+    let literal = literal_type(state)
+    return ParsedType(scanner.scan(state), .LiteralTypeNode(literal)) when literal != null
+  }
   if state.diagnostics.is_empty() and state.kind == .Word and state.text in ["true", "false", "null"] and !exact_word(state) {
     let bare: model.LiteralType = if state.text == "null" { .NullLiteral } else { .BooleanLiteral(state.text == "true") }
     return ParsedType(scanner.scan(escaped_keyword(state)), .LiteralTypeNode(bare))
@@ -2341,8 +2349,7 @@ pure function_body(state: scanner.Cursor, signature: model.Signature) -> ParsedF
 type ParsedArrow = {cursor: scanner.Cursor, declaration: model.ArrowDeclaration}
 
 pure arrow_initializer(state: scanner.Cursor, exported: Bool, target: model.SignatureType?) -> ParsedArrow {
-  let outer_scopes = current_scopes(state)
-  let outer_function_scope = state.context.function_scope
+  let {context: {scopes: outer_scopes, function_scope: outer_function_scope, ..}, ..} = state
   let opening = expect(state, "(")
   let scope_chain = [@outer_scopes, opening.context.next_scope]
   var s = {...opening, context: {...opening.context, scopes: scope_chain, next_scope: opening.context.next_scope + 1, function_scope: scope_chain}}
@@ -2414,7 +2421,7 @@ pure spelled(s: scanner.Cursor, text: Str) -> Bool {
 
 pure trivia_follows(s: scanner.Cursor) -> Bool {
   let next = s.source.text.byte_at(s.end) ?? -1
-  next in [9, 10, 11, 12, 13, 32, 47, 61] or next >= 128
+  next in trivia_bytes or next >= 128
 }
 
 pure skip(state: scanner.Cursor, count: Int) -> scanner.Cursor {
@@ -2930,7 +2937,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         if s.context.record_sites and target is .ArrayPattern(_, _) {
           let nested = s.context.array_pattern_starts[parameter_mark..s.context.array_pattern_starts.len()]
           if !nested.is_empty() {
-            s.context.iterable_sites += [model.IterableSite(pattern: target, starts: nested, annotation: input.target, initializer: null, scopes: current_scopes(s))]
+            s.context.iterable_sites += [model.IterableSite(pattern: target, starts: nested, annotation: input.target, initializer: null, scopes: s.context.scopes)]
           }
         }
       }
@@ -2976,7 +2983,7 @@ type ParsedArrowBody = {cursor: scanner.Cursor, body: model.ArrowBody}
 
 pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedArrowBody {
   var s = state
-  if !spelled(s, "=>") { return ParsedArrowBody(fail_token(s, "TS1005", "'=>' expected."), .Concise(.ReadName(""))) }
+  if s.text != "=" or !spelled(s, "=>") { return ParsedArrowBody(fail_token(s, "TS1005", "'=>' expected."), .Concise(.ReadName(""))) }
   let {start: arrow_start, newline: arrow_newline, ..} = s
   s = expect(s, "=")
   if s.start != s.previous_end { s = reject(s, false) }
@@ -3008,7 +3015,7 @@ type ParsedParameterArrow = {cursor: scanner.Cursor, value: model.FunctionValue}
 
 pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, annotated = true) -> ParsedParameterArrow {
   let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
-  let arrow_scopes = current_scopes(state)
+  let arrow_scopes = state.context.scopes
   let base = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
   let chain = [@arrow_scopes, base.context.next_scope]
   let super_inside = if state.context.super_kind in [super_derived_constructor, super_null_constructor] {
@@ -3180,7 +3187,7 @@ pure function_value(state: scanner.Cursor, form: model.FunctionForm, name: Str, 
   var head = state
   if constructing and state.text == "<" { head = postpone(state, scanner.scan(state).start, scanner.scan(state).end, "TS1092", "Type parameters cannot appear on a constructor declaration.") }
   let generic = parse_type_parameters(head, depth: depth + 1)
-  let outer_scopes = current_scopes(state)
+  let outer_scopes = state.context.scopes
   let outer_arrow_parameters = generic.cursor.context.arrow_parameters
   let next_scopes = [@outer_scopes, generic.cursor.context.next_scope]
   let depth_inside = if form in [model.ExpressionForm, model.DeclarationForm] { generic.cursor.context.function_depth + 1 } else if form == .MethodForm { if constructing { 1 } else { 0 } } else { generic.cursor.context.function_depth }
@@ -3345,11 +3352,11 @@ pure arrow_follows(state: scanner.Cursor, annotated: Bool, generic = false) -> B
     s = scanner.scan(s)
   }
   return false unless nesting == 0 and s.diagnostics.is_empty()
-  return true when spelled(s, "=>")
+  return true when s.text == "=" and spelled(s, "=>")
   if s.text == ":" and annotated {
     let result = return_type(expect(s, ":"))
     return true when typed_first
-    return result.cursor.diagnostics.is_empty() and (spelled(result.cursor, "=>") or result.cursor.text == "{")
+    return result.cursor.diagnostics.is_empty() and ((result.cursor.text == "=" and spelled(result.cursor, "=>")) or result.cursor.text == "{")
   }
   typed_first or s.text == "{"
 }
@@ -4931,7 +4938,7 @@ pure jsx_record_site(state: scanner.Cursor, cursor: scanner.Cursor, opening: Jsx
   var s = cursor
   s.context.jsx_sites = s.context.jsx_sites.push(model.JsxElementSite(
     open: opening.start, name_start: opening.name_start, name_end: opening.name_start + opening.name.byte_len(),
-    name: opening.name, intrinsic:, attributes: opening.sites, children:, scopes: current_scopes(state),
+    name: opening.name, intrinsic:, attributes: opening.sites, children:, scopes: state.context.scopes,
   ))
   s
 }
@@ -4956,7 +4963,7 @@ pure jsx_node(state: scanner.Cursor, at: Int, depth: Int, parent = "") -> JsxNod
     if component != "" and component != "this" {
       cursor.context.value_refs = cursor.context.value_refs.push(model.ValueRefSite(
         span: model.Span(start: opening.name_start, end: opening.name_start + component.byte_len()), name: component,
-        scopes: current_scopes(state), nested: current_function_scope(state).len() > 1, param: component in state.context.active_type_params,
+        scopes: state.context.scopes, nested: current_function_scope(state).len() > 1, param: component in state.context.active_type_params,
       ))
     }
   }
@@ -5363,14 +5370,9 @@ pure awaited_identifier(value: model.ValueExpression) -> Str {
   ""
 }
 
-pure current_scopes(state: scanner.Cursor) -> List[Int] {
-  return [0] when state.context.scopes.is_empty()
-  state.context.scopes
-}
-
 pure push_scope(state: scanner.Cursor) -> scanner.Cursor {
   var s = state
-  s.context.scopes = [@current_scopes(s), s.context.next_scope]
+  s.context.scopes = [@s.context.scopes, s.context.next_scope]
   s.context.next_scope += 1
   s
 }
@@ -5384,7 +5386,7 @@ pure chain_visible(declared: List[Int], site: List[Int]) -> Bool {
 pure note_binding(state: scanner.Cursor, name: Str) -> scanner.Cursor {
   return state when name == ""
   var s = state
-  s.context.bindings += [scanner.ScopedBinding(name:, scopes: current_scopes(s))]
+  s.context.bindings += [scanner.ScopedBinding(name:, scopes: s.context.scopes)]
   s
 }
 
@@ -5417,7 +5419,7 @@ pure note_declared_site(state: scanner.Cursor, name: Str, span: model.Span, kind
 pure note_type_decl(state: scanner.Cursor, name: Str, span: model.Span, kind: Str) -> scanner.Cursor {
   return state when name == "" or !state.context.record_sites
   var s = state
-  s.context.type_decls = s.context.type_decls.push(model.TypeDeclSite(span:, name:, kind:, scopes: current_scopes(s)))
+  s.context.type_decls = s.context.type_decls.push(model.TypeDeclSite(span:, name:, kind:, scopes: s.context.scopes))
   s
 }
 
@@ -5530,7 +5532,7 @@ pure pattern_bound_types(pattern: model.Pattern, target: model.SignatureType, sc
 }
 
 pure note_pattern_typed_names(state: scanner.Cursor, pattern: model.Pattern, target: model.SignatureType) -> scanner.Cursor {
-  let scopes = current_scopes(state)
+  let scopes = state.context.scopes
   let found = pattern_bound_types(pattern, target, scopes, [], 0)
   return state when found.is_empty()
   var s = state
@@ -5619,7 +5621,7 @@ pure note_member_access(state: scanner.Cursor, from_super: Bool, member: Str, sp
 pure note_assign(state: scanner.Cursor, name: Str, span: model.Span) -> scanner.Cursor {
   return state when name == "" or !state.context.record_sites
   var s = state
-  s.context.assign_sites = s.context.assign_sites.push(model.AssignSite(span:, name:, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1))
+  s.context.assign_sites = s.context.assign_sites.push(model.AssignSite(span:, name:, scopes: s.context.scopes, nested: current_function_scope(s).len() > 1))
   s
 }
 
@@ -5636,9 +5638,9 @@ pure note_var_typed_name(state: scanner.Cursor, name: Str, target: model.Signatu
 pure note_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureType) -> scanner.Cursor {
   return state when name == "" or name == "this"
   var s = state
-  s.context.typed_names += [scanner.TypedName(name:, target:, scopes: current_scopes(s))]
+  s.context.typed_names += [scanner.TypedName(name:, target:, scopes: s.context.scopes)]
   if target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _) {
-    s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))]
+    s.context.callables += [scanner.ScopedBinding(name:, scopes: s.context.scopes)]
   }
   s
 }
@@ -5646,9 +5648,9 @@ pure note_typed_name(state: scanner.Cursor, name: Str, target: model.SignatureTy
 pure note_parameter_name(state: scanner.Cursor, name: Str, target: model.SignatureType) -> scanner.Cursor {
   return state when name == "" or name == "this"
   var s = state
-  s.context.typed_names += [scanner.TypedName(name:, target:, scopes: current_scopes(s))]
+  s.context.typed_names += [scanner.TypedName(name:, target:, scopes: s.context.scopes)]
   if target is .FunctionType(_, _, _) or target is .ConstructorType(_, _, _, _) {
-    s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))]
+    s.context.callables += [scanner.ScopedBinding(name:, scopes: s.context.scopes)]
   }
   s
 }
@@ -5732,7 +5734,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = operand.cursor
       s.context.module_await = true when keyword.context.async_context in [await_module, await_script]
       let awaited_name = awaited_identifier(operand.value)
-      if awaited_name != "" and s.diagnostics.is_empty() { s.context.await_names += [scanner.AwaitTarget(span: model.Span(start: keyword.start, end: keyword.end), name: awaited_name, scopes: current_scopes(s), narrowed: awaited_name in s.context.narrowed)] }
+      if awaited_name != "" and s.diagnostics.is_empty() { s.context.await_names += [scanner.AwaitTarget(span: model.Span(start: keyword.start, end: keyword.end), name: awaited_name, scopes: s.context.scopes, narrowed: awaited_name in s.context.narrowed)] }
       if keyword.context.async_context == await_static {
         s = postpone_at(s, mark, keyword.start, keyword.end, "TS18037", "'await' expression cannot be used inside a class static block.")
       } else if keyword.context.async_context == await_none {
@@ -5743,7 +5745,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = postpone_at(s, mark, keyword.start, keyword.end, "TS1375", "'await' expressions are only allowed at the top level of a file when that file is a module, but this file has no imports or exports. Consider adding an empty 'export {}' to make this file a module.")
       }
     }
-  } else if (s.text == "+" or s.text == "-") and (spelled(s, "++") or spelled(s, "--")) {
+  } else if (s.text == "+" and spelled(s, "++")) or (s.text == "-" and spelled(s, "--")) {
     let operator = if s.text == "+" { model.Increment } else { model.Decrement }
     let after = skip(s, 2)
     if update_operand_rejected(after) { return ParsedValue(fail_token(after, "TS1109", "Expression expected."), .ReadName(after.text)) }
@@ -5782,10 +5784,10 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if s.context.record_sites and s.diagnostics.is_empty() {
       let span = model.Span(start: after.start, end: operand.cursor.previous_end)
       if let .PropertyAccess(base, name) = operand.value {
-        s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: name, scopes: current_scopes(s)))
+        s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: name, scopes: s.context.scopes))
       } else if let .Indexed(base, key) = operand.value {
         if let .Scalar(.StringLiteral(raw)) = key {
-          s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: constants.decoded_string(raw) ?? raw, scopes: current_scopes(s)))
+          s.context.delete_sites = s.context.delete_sites.push(model.DeleteSite(span:, base:, property: constants.decoded_string(raw) ?? raw, scopes: s.context.scopes))
         }
       }
     }
@@ -5842,7 +5844,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: construct_type_arguments)
       if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
       if s.context.record_sites and s.context.module_checks and s.diagnostics.is_empty() and inputs.cursor.diagnostics.is_empty() {
-        s.context.call_checks += [model.CallCheckSite(callee: target.value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: construct_type_arguments, scopes: current_scopes(s), construct: true)]
+        s.context.call_checks += [model.CallCheckSite(callee: target.value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: construct_type_arguments, scopes: s.context.scopes, construct: true)]
       }
     }
     value = .Construct(target.value, items)
@@ -6048,7 +6050,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if s.context.record_sites and key != "" and identifier(key) {
             s.context.value_refs = s.context.value_refs.push(
               model.ValueRefSite(
-                span: model.Span(start: key_token.start, end: key_token.end), name: key, scopes: current_scopes(s),
+                span: model.Span(start: key_token.start, end: key_token.end), name: key, scopes: s.context.scopes,
                 nested: current_function_scope(s).len() > 1, shorthand: true,
               ),
             )
@@ -6162,7 +6164,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     value = .FunctionExpression(arrow.value)
     s = arrow.cursor
     arrow_done = true
-  } else if s.kind == .Word and minimum == 0 and identifier(s.text) and (s.text != "yield" or !yield_follows(s)) and trivia_follows(s) and spelled(scanner.scan(s), "=>") {
+  } else if s.kind == .Word and minimum == 0 and ((s.source.text.byte_at(s.end) ?? -1) in trivia_bytes or (s.source.text.byte_at(s.end) ?? -1) >= 128) and (s.text != "yield" or !yield_follows(s)) and identifier(s.text) and spelled(scanner.scan(s), "=>") {
     let single = parameter_arrow(s, depth, false, annotated)
     value = .FunctionExpression(single.value)
     s = single.cursor
@@ -6178,7 +6180,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = operand.cursor
       if after.context.async_context == await_body and after.context.yield_context == yield_body {
         if let .ReadName(name) = operand.value {
-          if s.diagnostics.is_empty() { s.context.yield_star_sites += [scanner.YieldStarSite(span: model.Span(start: handed.start, end: handed.end), name:, scopes: current_scopes(s))] }
+          if s.diagnostics.is_empty() { s.context.yield_star_sites += [scanner.YieldStarSite(span: model.Span(start: handed.start, end: handed.end), name:, scopes: s.context.scopes)] }
         }
       }
     } else if !after.newline and expression_start(after) {
@@ -6360,10 +6362,12 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if s.diagnostics.is_empty() and s.kind == .Word and s.text in ["true", "false", "null"] and !exact_word(s) {
     value = .Scalar(if s.text == "null" { .NullLiteral } else { .BooleanLiteral(s.text == "true") })
     s = scanner.scan(escaped_keyword(s))
-  } else if let literal = literal_type(s) {
-    if unescaped_line_break(s.text) { s = reject(s, false) }
-    value = .Scalar(literal)
-    s = scanner.scan(s)
+  } else if s.diagnostics.is_empty() and (s.kind == .Quoted or (s.kind == .Integer and ! rx"^0[0-9]".matches(s.text)) or (s.kind == .Word and exact_word(s) and s.text in literal_words)) {
+    if let literal = literal_type(s) {
+      if unescaped_line_break(s.text) { s = reject(s, false) }
+      value = .Scalar(literal)
+      s = scanner.scan(s)
+    }
   } else if s.diagnostics.is_empty() and s.kind == .Numeric {
     value = .Scalar(.NumberLiteral(s.text))
     s = scanner.scan(s)
@@ -6417,7 +6421,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
       if s.context.record_sites and s.kind == .Word and identifier(s.text) and s.diagnostics.is_empty() {
-        s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: s.start, end: s.end), name: s.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1, param: s.text in s.context.active_type_params))
+        s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: s.start, end: s.end), name: s.text, scopes: s.context.scopes, nested: current_function_scope(s).len() > 1, param: s.text in s.context.active_type_params))
       }
       s = name_token(s)
     }
@@ -6456,14 +6460,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if satisfies and s.diagnostics.is_empty() and literal_kind != "" {
         if let .TypeQuery(path, arguments) = assertion.target {
           if path.len() == 1 and arguments.is_empty() {
-            s.context.typeof_satisfies += [scanner.TypeofSatisfies(span: model.Span(start: keyword_at, end: keyword_at + 9), name: path[0], kind: literal_kind, scopes: current_scopes(s))]
+            s.context.typeof_satisfies += [scanner.TypeofSatisfies(span: model.Span(start: keyword_at, end: keyword_at + 9), name: path[0], kind: literal_kind, scopes: s.context.scopes)]
           }
         } else if !satisfies_annotation_fit(assertion.target, literal_kind) {
           s = postpone(s, keyword_at, keyword_at + 9, "TS1360", f"Type '{literal_kind}' does not satisfy the expected type.")
         }
       }
       if satisfies_name != "" and s.diagnostics.is_empty() {
-        s.context.satisfies_sites += [scanner.SatisfiesSite(span: model.Span(start: keyword_at, end: keyword_at + 9), name: satisfies_name, target: assertion.target, scopes: current_scopes(s))]
+        s.context.satisfies_sites += [scanner.SatisfiesSite(span: model.Span(start: keyword_at, end: keyword_at + 9), name: satisfies_name, target: assertion.target, scopes: s.context.scopes)]
       }
       chain = chain_none
       continue
@@ -6526,7 +6530,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .OptionalIndex(value, index.value)
         s = expect_token(index.cursor, "]")
         if s.context.record_sites and s.diagnostics.is_empty() and index.cursor.diagnostics.is_empty() {
-          s.context.indexed_accesses = s.context.indexed_accesses.push(model.IndexedAccessSite(receiver_span: model.Span(start: state.start, end: open), receiver:, index_span: model.Span(start: index_first, end: index.cursor.previous_end), index: index.value, scopes: current_scopes(s)))
+          s.context.indexed_accesses = s.context.indexed_accesses.push(model.IndexedAccessSite(receiver_span: model.Span(start: state.start, end: open), receiver:, index_span: model.Span(start: index_first, end: index.cursor.previous_end), index: index.value, scopes: s.context.scopes))
         }
       } else if s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate] {
         s = postpone(s, s.start, s.end, "TS1358", "Tagged template expressions are not permitted in an optional chain.")
@@ -6550,7 +6554,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         }
       } else if s.kind == .Word {
         let keyword_escape = scanner.escaped_keyword_word(s)
-        value = .OptionalAccess(value, written_word(s))
+        value = .OptionalAccess(value, if s.kind == .Word and s.end - s.start != s.text.byte_len() { written_word(s) } else { s.text })
         s = scanner.scan(s)
         if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       } else if s.text == "#" and scanner.scan(s).kind == .Word {
@@ -6641,7 +6645,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if receiver == "this" or receiver == "super" {
             s = note_member_access(s, receiver == "super", member_written, member_span)
           } else if receiver != "" {
-            s.context.name_members += [model.NameMemberSite(span: member_span, name: receiver, member: member_written, scopes: current_scopes(s))]
+            s.context.name_members += [model.NameMemberSite(span: member_span, name: receiver, member: member_written, scopes: s.context.scopes)]
           }
         }
       }
@@ -6652,7 +6656,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s.context.member_chains = s.context.member_chains.push(model.MemberChainSite(span: member_span, owner: s.context.class_owner, static: s.context.member_static, field:, member: member_written))
         }
       }
-      value = .PropertyAccess(value, written_word(s))
+      value = .PropertyAccess(value, if s.kind == .Word and s.end - s.start != s.text.byte_len() { written_word(s) } else { s.text })
       s = scanner.scan(s)
       if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       level += 1
@@ -6669,7 +6673,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans)
         if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
         if s.context.record_sites and s.context.module_checks and s.diagnostics.is_empty() and inputs.cursor.diagnostics.is_empty() {
-          s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, scopes: current_scopes(s))]
+          s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, scopes: s.context.scopes)]
         }
         value = .Apply(value, inputs.items)
       } else {
@@ -6684,7 +6688,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         value = .Indexed(value, index.value)
         s = expect_token(index.cursor, "]")
         if s.context.record_sites and s.diagnostics.is_empty() and index.cursor.diagnostics.is_empty() {
-          s.context.indexed_accesses = s.context.indexed_accesses.push(model.IndexedAccessSite(receiver_span: model.Span(start: state.start, end: open), receiver:, index_span: model.Span(start: bracket.start, end: index.cursor.previous_end), index: index.value, scopes: current_scopes(s)))
+          s.context.indexed_accesses = s.context.indexed_accesses.push(model.IndexedAccessSite(receiver_span: model.Span(start: state.start, end: open), receiver:, index_span: model.Span(start: bracket.start, end: index.cursor.previous_end), index: index.value, scopes: s.context.scopes))
         }
       }
       continue
@@ -6714,7 +6718,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           let site = model.CallSite(start: open, end: s.previous_end, arguments: inputs.spans, type_arguments: attempt.arguments)
           if s.context.function_depth == 0 { s.context.calls += [site] } else { s.context.body_calls += [site] }
           if s.context.record_sites and s.context.module_checks and s.diagnostics.is_empty() and inputs.cursor.diagnostics.is_empty() {
-            s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: attempt.arguments, scopes: current_scopes(s))]
+            s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: attempt.arguments, scopes: s.context.scopes)]
           }
           value = .Apply(value, inputs.items)
         } else if (s.text == "." and !ellipsis_ahead(s)) or (s.text == "?" and operator_text(s) == "?." and skip(s, 2).kind == .Word) {
@@ -6751,7 +6755,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let right = expression(s, minimum: if operator == .Exponent { priority - 1 } else { priority }, depth: level)
     s = right.cursor
     if s.context.record_sites and (operator == .StrictEqual or operator == .StrictNotEqual or operator == .LooseEqual or operator == .NotEqual) {
-      s.context.compare_sites = s.context.compare_sites.push(model.CompareSite(span: model.Span(start: state.start, end: right.cursor.previous_end), left: value, right: right.value, scopes: current_scopes(s)))
+      s.context.compare_sites = s.context.compare_sites.push(model.CompareSite(span: model.Span(start: state.start, end: right.cursor.previous_end), left: value, right: right.value, scopes: s.context.scopes))
     }
     value = .Binary(value, operator, right.value)
     chain = chain_none
@@ -6925,7 +6929,7 @@ pure sequence(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedValu
   var parsed = expression(state, depth:, annotated:)
   while parsed.cursor.text == "," and parsed.cursor.diagnostics.is_empty() {
     if parsed.cursor.context.record_sites {
-      parsed.cursor.context.comma_sites = parsed.cursor.context.comma_sites.push(model.CommaSite(span: model.Span(start: begin, end: parsed.cursor.previous_end), left: parsed.value, scopes: current_scopes(parsed.cursor)))
+      parsed.cursor.context.comma_sites = parsed.cursor.context.comma_sites.push(model.CommaSite(span: model.Span(start: begin, end: parsed.cursor.previous_end), left: parsed.value, scopes: parsed.cursor.context.scopes))
     }
     let next = expression(expect(parsed.cursor, ","), depth: depth + 1, annotated:)
     parsed = ParsedValue(next.cursor, .Sequence(parsed.value, next.value))
@@ -6986,9 +6990,7 @@ pure suite(block: Block) -> model.Suite {
 pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_scope = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
   var s = if state.text == "," { expect_syntax(state, "{") } else { expect(state, "{") }
-  let {context: {block_depth: outer_block, brace_lists: outer_braces, ..}, ..} = s
-  let outer_scopes = current_scopes(s)
-  let outer_function_scope = s.context.function_scope
+  let {context: {block_depth: outer_block, brace_lists: outer_braces, scopes: outer_scopes, function_scope: outer_function_scope, ..}, ..} = s
   let scope_chain = [@outer_scopes, s.context.next_scope]
   s = {...s,
     context: {...s.context,
@@ -7357,7 +7359,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       s = target.cursor
       if binding in [model.Let, model.Const] {
         if let .NamePattern(bound_name) = target.pattern {
-          s = note_declared_site(s, bound_name, model.Span(start:, end: start + bound_name.byte_len()), if binding == .Let { "let" } else { "const" }, current_scopes(s))
+          s = note_declared_site(s, bound_name, model.Span(start:, end: start + bound_name.byte_len()), if binding == .Let { "let" } else { "const" }, s.context.scopes)
         }
       }
       if binding in [model.Using, model.AwaitUsing] and !(target.pattern is .NamePattern(_)) { s = postpone(s, start, s.previous_end, "TS1492", f"'{if binding == .Using { "using" } else { "await using" }}' declarations may not have binding patterns.") }
@@ -7414,7 +7416,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       if s.context.record_sites and target.pattern is .ArrayPattern(_, _) {
         let nested = s.context.array_pattern_starts[pattern_mark..s.context.array_pattern_starts.len()]
         if !nested.is_empty() {
-          s.context.iterable_sites += [model.IterableSite(pattern: target.pattern, starts: nested, annotation:, initializer:, scopes: current_scopes(s))]
+          s.context.iterable_sites += [model.IterableSite(pattern: target.pattern, starts: nested, annotation:, initializer:, scopes: s.context.scopes)]
         }
       }
       declarators += [model.Declarator(target: target.pattern, annotation:, initializer:)]
@@ -7439,23 +7441,23 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     }
     if binding == .Const {
       if let .NamePattern(bound_name) = declarator.target {
-        s = note_immutable(s, bound_name, "const", current_scopes(s), declarator.annotation, declarator.initializer)
+        s = note_immutable(s, bound_name, "const", s.context.scopes, declarator.annotation, declarator.initializer)
       } else {
         for value_member in model.pattern_names(declarator.target) {
-          s = note_immutable(s, value_member, "const", current_scopes(s))
+          s = note_immutable(s, value_member, "const", s.context.scopes)
         }
       }
     }
     if let .ObjectPattern(_, _) = declarator.target {
       var destructured_source = ""
       if let initializer = declarator.initializer { if let .ReadName(given) = initializer { destructured_source = given } }
-      if destructured_source != "" { s.context.destructured_sites += [scanner.DestructuredSite(pattern: declarator.target, source: destructured_source, scopes: current_scopes(s))] }
+      if destructured_source != "" { s.context.destructured_sites += [scanner.DestructuredSite(pattern: declarator.target, source: destructured_source, scopes: s.context.scopes)] }
     }
     s = record_literal_pattern(s, declarator.target, declarator.annotation, declarator.initializer)
     if let .NamePattern(bound_name) = declarator.target {
       if let initializer = declarator.initializer {
         if initializer is .FunctionExpression(_) or initializer is .ClassExpression(_, _) {
-          let scope = if binding == .Var { current_function_scope(s) } else { current_scopes(s) }
+          let scope = if binding == .Var { current_function_scope(s) } else { s.context.scopes }
           s.context.callables += [scanner.ScopedBinding(name: bound_name, scopes: scope)]
         }
       }
@@ -7635,7 +7637,7 @@ pure head_declaration(state: scanner.Cursor, kind: Str, depth: Int) -> HeadDecla
   for declarator in declarators {
     for bound_name in model.pattern_names(declarator.target) {
       s = if declared.binding == .Var { note_var_binding(s, bound_name) } else { note_binding(s, bound_name) }
-      if declared.binding == .Const { s = note_immutable(s, bound_name, "const", current_scopes(s)) }
+      if declared.binding == .Const { s = note_immutable(s, bound_name, "const", s.context.scopes) }
     }
   }
   let head = f"for...{kind}"
@@ -7719,7 +7721,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
   }
   if kind in ["of", "in"] {
     var target = model.Existing(.ReadName(""))
-    let loop_scopes = current_scopes(s)
+    let loop_scopes = s.context.scopes
     if declares { s = push_scope(s) }
     var head_pattern_mark = s.context.array_pattern_starts.len()
     if declares {
@@ -7782,7 +7784,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
           if declarator.annotation == null and declarator.target is .ArrayPattern(_, _) {
             let nested = s.context.array_pattern_starts[head_pattern_mark..s.context.array_pattern_starts.len()]
             if !nested.is_empty() {
-              s.context.iterable_sites += [model.IterableSite(pattern: declarator.target, starts: nested, annotation: null, initializer: source.value, scopes: current_scopes(s))]
+              s.context.iterable_sites += [model.IterableSite(pattern: declarator.target, starts: nested, annotation: null, initializer: source.value, scopes: s.context.scopes)]
             }
           }
         }
@@ -7792,7 +7794,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     return Block(s, [.ForEach(each, target, source.value, suite(body))])
   }
   var init: model.ForInit? = null
-  let head_scopes = current_scopes(s)
+  let head_scopes = s.context.scopes
   if declares { s = push_scope(s) }
   if s.text != ";" {
     if declares {
@@ -8054,10 +8056,10 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
   let enum_span = model.Span(start: s.start, end: s.end)
   if name == "unknown" { s = postpone(s, enum_span.start, enum_span.end, "TS2431", "Enum name cannot be 'unknown'.") }
   s = note_binding(expect_token(binding_name(s), "{"), name)
-  if name != "" { s = note_immutable(s, name, "enum", current_scopes(s)) }
+  if name != "" { s = note_immutable(s, name, "enum", s.context.scopes) }
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
   if name != "" { s = note_type_decl(s, name, enum_span, "enum") }
-  let enum_outer_scopes = current_scopes(s)
+  let enum_outer_scopes = s.context.scopes
   s = push_scope(s)
   var known: Map[model.Folded] = {}
   var next: Int? = 0
@@ -8128,7 +8130,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
           var non_constant = !constants.constant_form(initial.value)
           if !non_constant and member_path != "" and !("." in member_path) and !(member_path in known) {
             var constant_binding = false
-            let here = current_scopes(s)
+            let here = s.context.scopes
             for declaration in s.context.immutable_decls {
               continue when declaration.name != member_path or declaration.kind != "const"
               if declaration.scopes.len() <= here.len() {
@@ -8727,7 +8729,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   }
   var s = state
   return if_statement(s, depth) when s.text == "if"
-  if s.kind == .Word and identifier(s.text) and scanner.next_byte(s) == 58 and !(s.text == "await" and s.context.async_context not in [await_none, await_script]) { return labeled_statement(s, depth) }
+  if s.kind == .Word and ((s.source.text.byte_at(s.end) ?? -1) in colon_bytes or (s.source.text.byte_at(s.end) ?? -1) >= 128) and identifier(s.text) and scanner.next_byte(s) == 58 and !(s.text == "await" and s.context.async_context not in [await_none, await_script]) { return labeled_statement(s, depth) }
   if s.kind == .Word and s.text in statement_modifiers {
     let after = scanner.scan(s)
     if after.kind == .Word and !after.newline and after.text not in declaration_starters {
@@ -8806,7 +8808,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
     return Block(s, declaration.statements) when s.newline or s.text == "}" or (s.kind == .End and s.context.function_depth == 0)
-    return Block(fail_token(s, "TS1005", "';' expected."), []) when spelled(s, "=>")
+    return Block(fail_token(s, "TS1005", "';' expected."), []) when s.text == "=" and spelled(s, "=>")
     return Block(fail_token(s, "TS1005", "',' expected."), [])
   }
   if s.text == "function" or (s.text == "async" and async_function_follows(s)) {
@@ -8819,13 +8821,13 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let name = s.text
     let named = s
     s = note_binding(binding_name(s), name)
-    if name != "" { s = note_immutable(s, name, "function", current_scopes(s)) }
+    if name != "" { s = note_immutable(s, name, "function", s.context.scopes) }
     let function = function_value(s, .DeclarationForm, name, depth + 1, bodiless: true, asynchronous:, generator:)
     if !function.bodiless {
       var after = note_binding_function(function.cursor, name, function.value)
       after = settle_overload_decls(after, name, function.value.type_parameters, function_parameters(function.value), function.value.result)
-      if name != "" { after = note_declared_site(after, name, model.Span(start: named.start, end: named.end), "function", current_scopes(after)) }
-      if name != "" { after.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(after))] }
+      if name != "" { after = note_declared_site(after, name, model.Span(start: named.start, end: named.end), "function", after.context.scopes) }
+      if name != "" { after.context.callables += [scanner.ScopedBinding(name:, scopes: after.context.scopes)] }
       if name != "" and function.value.parameters.is_empty() and name not in after.context.zero_functions { after.context.zero_functions += [name] }
       if void_annotation(function.value.result) or (function.value.result == null and empty_body(function.value.body)) {
         after = note_void_callable(after, name)
@@ -8833,14 +8835,14 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       return Block(after, [.LocalFunction(function.value)])
     }
     s = note_binding_function(function.cursor, name, function.value)
-    if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
+    if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: s.context.scopes)] }
     if name != "" and function.value.parameters.is_empty() and name not in s.context.zero_functions { s.context.zero_functions += [name] }
     if generator { s = postpone(s, star.start, star.end, "TS1222", "An overload signature cannot be declared as a generator.") }
     if s.text == ";" { s = expect(s, ";") } else if !s.newline and s.text != "}" and s.kind != .End { s = fail_token(s, "TS1144", "'{' or ';' expected.") }
     let closed = overload_follows(s, named)
     let recorded = if function.value.result == null { implicit_result(closed, named.start, named.end) } else { closed }
     var overloaded = recorded
-    if name != "" { overloaded = note_declared_site(overloaded, name, model.Span(start: named.start, end: named.end), "overload", current_scopes(overloaded)) }
+    if name != "" { overloaded = note_declared_site(overloaded, name, model.Span(start: named.start, end: named.end), "overload", overloaded.context.scopes) }
     overloaded = note_overload_decl(overloaded, name, model.Span(start: named.start, end: named.end), function.value.type_parameters, function_parameters(function.value), function.value.result)
     return Block(overloaded, [.OverloadSignature(name)])
   }
@@ -8854,7 +8856,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       s = expect(s, "catch")
       var binding: model.Pattern? = null
       var fallback: model.ValueExpression? = null
-      let catch_scopes = current_scopes(s)
+      let catch_scopes = s.context.scopes
       if s.text == "(" {
         s = push_scope(s)
         let parameter = binding_pattern(expect(s, "("), depth + 1)
@@ -8925,10 +8927,10 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
       s = result.cursor
       statement = if keyword == "throw" { .ThrowValue(result.value) } else { .ReturnValue(result.value) }
       if keyword == "return" and s.context.record_sites {
-        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "value", value: result.value, scopes: current_scopes(s), class_owner: keyword_token.context.class_owner, member_static: keyword_token.context.member_static))
+        s.context.return_sites = s.context.return_sites.push(model.ReturnSite(span: model.Span(start: keyword_token.start, end: keyword_token.end), owner: keyword_token.context.return_owner, annotation: keyword_token.context.return_annotation, generator: keyword_token.context.return_generator, kind: "value", value: result.value, scopes: s.context.scopes, class_owner: keyword_token.context.class_owner, member_static: keyword_token.context.member_static))
       }
     }
-  } else if s.kind == .Word and identifier(s.text) and scanner.assignment_follows(s) {
+  } else if s.kind == .Word and ((s.source.text.byte_at(s.end) ?? -1) in trivia_bytes or (s.source.text.byte_at(s.end) ?? -1) >= 128) and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
     let written = s
     s = note_assign(s, target, model.Span(start: written.start, end: written.end))
@@ -8953,7 +8955,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   let bare = if let .Evaluate(.ReadName(_)) = statement { true } else { false }
   let silent_declare = bare and state.text == "declare" and s.text not in [";", "}", "export", "using"] and !(s.text == "await" and using_follows(s)) and s.kind != .End
   if s.text == ";" or (!silent_declare and !s.newline and s.text != "}" and !(s.kind == .End and s.context.function_depth == 0)) {
-    let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or spelled(s, "=>")
+    let punctuation = s.text in [":", "?", "|"] or s.end - s.start != s.text.byte_len() or (s.text == "=" and spelled(s, "=>"))
     s = if s.text == ";" {
       expect(s, ";")
     } else if bare and state.text in ["const", "let", "var"] {
@@ -9325,11 +9327,11 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
       s = fail_token(named, "TS1005", "'{' expected.")
     } else {
       s = note_binding(name_token(s), name)
-      if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
-      if name != "" { s = note_declared_site(s, name, model.Span(start: named.start, end: named.end), "class", current_scopes(s)) }
+      if name != "" { s = note_immutable(s, name, "class", s.context.scopes) }
+      if name != "" { s = note_declared_site(s, name, model.Span(start: named.start, end: named.end), "class", s.context.scopes) }
       if name != "" { s = note_type_decl(s, name, model.Span(start: named.start, end: named.end), "class") }
       if name != "" { s.context.declared_types[name] = true }
-      if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
+      if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: s.context.scopes)] }
       if !s.context.bound.is_empty() { s.context.bound += [name] }
       if !ambient and name in ["eval", "arguments"] {
         s = postpone(s, named.start, named.end, "TS1210", f"Code contained in a class is evaluated in JavaScript's strict mode which does not allow this use of '{name}'. For more information, see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Strict_mode.")
@@ -10393,7 +10395,7 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
     }
   }
   if s.text != ";" and s.text != "}" and s.kind != .End and !s.newline { s = fail_token(s, "TS1005", "',' expected.") }
-  if constant { for group in names { for name in group { s = note_immutable(s, name, "const", current_scopes(s)) } } }
+  if constant { for group in names { for name in group { s = note_immutable(s, name, "const", s.context.scopes) } } }
   Block(declaration_end(s), [.Erased(names, .Variables)])
 }
 
@@ -10411,7 +10413,7 @@ pure ambient_function(state: scanner.Cursor, depth: Int, named = true) -> Block 
   let site = s
   let anonymous = !named and s.text in ["(", "<"]
   if !anonymous { s = binding_name(s) }
-  let ambient_scope = current_scopes(site)
+  let ambient_scope = site.context.scopes
   let signature = loose_signature(s, depth + 1)
   s = signature.cursor
   if !anonymous and site.text != "" { s = note_signature_function(s, site.text, signature.signature) }
@@ -10477,7 +10479,7 @@ pure ambient_space(state: scanner.Cursor, depth: Int) -> Block {
   if state.text == "module" { s = postpone(s, s.start, s.end, "TS1540", "A 'namespace' declaration should not be declared using the 'module' keyword. Please use the 'namespace' keyword instead.") }
   if s.kind == .Word and !identifier(s.text) { return Block(fail_token(s, "TS2819", f"Namespace name cannot be '{s.text}'."), []) }
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
-  if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
+  if name != "" { s = note_immutable(s, name, "namespace", s.context.scopes) }
   s = name_token(s)
   var path: List[Str] = [name]
   while s.text == "." and s.diagnostics.is_empty() {
@@ -11006,7 +11008,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
   if !dotted and state.kind == .Word and !identifier(state.text) { return Block(fail_token(state, "TS2819", f"Namespace name cannot be '{state.text}'."), []) }
   let name = state.text
   var s = if dotted and state.kind == .Word and !identifier(state.text) { note_binding(scanner.scan(state), name) } else { note_binding(name_token(state), name) }
-  if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
+  if name != "" { s = note_immutable(s, name, "namespace", s.context.scopes) }
   if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
   if s.text == "." {
     let inner = namespace_declaration(expect(s, "."), depth + 1, true)
@@ -11017,7 +11019,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
     return inner
   }
   s = expect_token(s, "{")
-  let namespace_scopes = current_scopes(s)
+  let namespace_scopes = s.context.scopes
   let namespace_chain = [@namespace_scopes, s.context.next_scope]
   s = {...s,
     context: {...s.context,
@@ -12462,9 +12464,9 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
               s = note_typed_name(s, name, target.target)
             }
           }
-          if name != "" and binding == .Const { s = note_immutable(s, name, "const", current_scopes(s), ambient_type) }
+          if name != "" and binding == .Const { s = note_immutable(s, name, "const", s.context.scopes, ambient_type) }
           if name != "" and binding in [model.Const, model.Let] {
-            s = note_declared_site(s, name, model.Span(start: name_start, end: name_end), if binding == .Const { "const" } else { "let" }, current_scopes(s))
+            s = note_declared_site(s, name, model.Span(start: name_start, end: name_end), if binding == .Const { "const" } else { "let" }, s.context.scopes)
           }
         } else if s.text == "namespace" and ambient_source(source.name) {
           s = expect(s, "namespace")
@@ -12472,7 +12474,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let block = namespace_block(name_token(s))
           kind = .AmbientNamespace(model.Namespace(exported: exporting, body: block.body))
           s = block.cursor
-          if name != "" { s = note_immutable(s, name, "namespace", current_scopes(s)) }
+          if name != "" { s = note_immutable(s, name, "namespace", s.context.scopes) }
           if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
           terminator = "}"
         } else if s.text == "class" and ambient_source(source.name) {
@@ -12483,8 +12485,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let body = class_body(generic.cursor)
           kind = .AmbientClass(model.ClassDeclaration(exported: exporting, type_parameters: generic.parameters, base: body.base, members: body.members))
           s = pop_type_params(body.cursor, generic)
-          if name != "" { s = note_immutable(s, name, "class", current_scopes(s)) }
-          if name != "" { s = note_declared_site(s, name, ambient_class_span, "class", current_scopes(s)) }
+          if name != "" { s = note_immutable(s, name, "class", s.context.scopes) }
+          if name != "" { s = note_declared_site(s, name, ambient_class_span, "class", s.context.scopes) }
           if name != "" { s = note_type_decl(s, name, ambient_class_span, "class") }
           if name != "" and name not in s.context.declared_types { s.context.declared_types[name] = true }
           terminator = "}"
@@ -12493,14 +12495,14 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           name = s.text
           var function_cursor = s
           function_cursor.context.ambient_depth += 1
-          let ambient_scope = current_scopes(s)
+          let ambient_scope = s.context.scopes
           let parsed = function_signature(name_token(function_cursor), exporting)
           kind = .Declare(parsed.signature)
           s = parsed.cursor
           s.context.ambient_depth -= 1
           if name != "" { s = note_immutable(s, name, "function", ambient_scope) }
           if name != "" { s = note_signature_function(s, name, parsed.signature) }
-          if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
+          if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: s.context.scopes)] }
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.context.zero_functions { s.context.zero_functions += [name] }
         } else if (s.text == "using" or s.text == "await") and using_follows(s) {
           let declared = variable_statement(s, 0)
@@ -12597,7 +12599,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
         if name != "" and s.diagnostics.is_empty() {
           s = note_binding(s, name)
-          s = note_declared_site(s, name, name_span, "let", current_scopes(s))
+          s = note_declared_site(s, name, name_span, "let", s.context.scopes)
         }
       } else if exporting and s.text == "const" {
         s = expect(s, "const")
@@ -12665,8 +12667,8 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           } else {
             null
           }
-          s = note_immutable(s, name, "const", current_scopes(s), annotated, initializer)
-          s = note_declared_site(s, name, binding, "const", current_scopes(s))
+          s = note_immutable(s, name, "const", s.context.scopes, annotated, initializer)
+          s = note_declared_site(s, name, binding, "const", s.context.scopes)
         }
       } else if s.text == "interface" and scanner.scan(s).kind == .Word and identifier(scanner.scan(s).text) and !scanner.scan(s).newline {
         s = expect(s, "interface")
@@ -12762,8 +12764,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if default_export or s.text == "(" or generic_failed {
           if name in ["eval", "arguments"] or ambient_source(source.name) { s = reject(s, false); break }
           let generic = parse_type_parameters(s)
-          let outer_scopes = current_scopes(generic.cursor)
-          let outer_function_scope = generic.cursor.context.function_scope
+          let {cursor: {context: {scopes: outer_scopes, function_scope: outer_function_scope, ..}, ..}, ..} = generic
           let scope_chain = [@outer_scopes, generic.cursor.context.next_scope]
           let scoped = {...generic.cursor, context: {...generic.cursor.context, scopes: scope_chain, next_scope: generic.cursor.context.next_scope + 1, function_scope: scope_chain}}
           var inputs = parameter_list(scoped, 0)
@@ -13001,7 +13002,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if s.context.record_sites {
             for item in bindings {
               if item.original != "" and identifier(item.original) and item.at + item.original.byte_len() <= s.source.text.byte_len() {
-                s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: item.at, end: item.at + item.original.byte_len()), name: item.original, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1, param: item.original in s.context.active_type_params))
+                s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: item.at, end: item.at + item.original.byte_len()), name: item.original, scopes: s.context.scopes, nested: current_function_scope(s).len() > 1, param: item.original in s.context.active_type_params))
               }
             }
           }
@@ -13104,11 +13105,11 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
             null
           }
           s = if annotated != null {
-            note_immutable(s, name, "const", current_scopes(s), annotated, initializer)
+            note_immutable(s, name, "const", s.context.scopes, annotated, initializer)
           } else {
-            note_immutable(s, name, "const", current_scopes(s), null, initializer)
+            note_immutable(s, name, "const", s.context.scopes, null, initializer)
           }
-          s = note_declared_site(s, name, site, "const", current_scopes(s))
+          s = note_declared_site(s, name, site, "const", s.context.scopes)
         }
       } else if s.text == "print" {
         s = expect(expect(s, "print"), "(")
@@ -13131,7 +13132,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = name_token(s)
         if s.text == "(" {
           if s.context.record_sites and identifier(callee.text) and callee.text.byte_len() == callee.end - callee.start {
-            s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: callee.start, end: callee.end), name: callee.text, scopes: current_scopes(s), nested: current_function_scope(s).len() > 1, param: callee.text in s.context.active_type_params))
+            s.context.value_refs = s.context.value_refs.push(model.ValueRefSite(span: model.Span(start: callee.start, end: callee.end), name: callee.text, scopes: s.context.scopes, nested: current_function_scope(s).len() > 1, param: callee.text in s.context.active_type_params))
           }
           s = expect(s, "(")
           let argument = decimal(s)
