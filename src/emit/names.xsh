@@ -1,11 +1,25 @@
 ##! Free names of source expressions and statements.
 use src.core.model
 
+# `in` and `.len()` copy a list shorter than 16 entries on every use, so a short listed name list is
+# turned into a set once before filtering.
+pure unlisted(names: List[Str], listed: List[Str]) -> List[Str] {
+  let count = listed.len()
+  return names when count == 0
+  if count < 16 {
+    var bag: Set[Str] = set.empty()
+    for item in listed { bag = bag.add(item) }
+    return [name for name in names if name not in bag]
+  }
+  [name for name in names if name not in listed]
+}
+
 pure jsx_tag_references(tag: Str) -> List[Str] {
   return [] when ":" in tag
-  let root = tag.split(".")[0]
+  let dot = tag.find(".")
+  let root = if dot == null { tag } else { tag.byte_slice(0, dot) }
   return [] when root == "" or root == "this"
-  return [root] when "." in tag
+  return [root] when dot != null
   let first = root.byte_at(0) ?? -1
   return [] when (first >= 97 and first <= 122) or "-" in root
   [root]
@@ -52,42 +66,36 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
     model.Negate(input) => expression_names(input)
     model.TypeOfValue(input) => expression_names(input)
     model.AwaitValue(input) => expression_names(input)
-    model.Binary(left, _, right) => collect {
-      yield @expression_names(left)
-      yield @expression_names(right)
-    }
+    model.Binary(left, _, right) => expression_names(left) + expression_names(right)
     model.PropertyAccess(receiver, _) => expression_names(receiver)
     model.ParenthesizedValue(inner) => expression_names(inner)
-    model.Indexed(receiver, index) => collect {
-      yield @expression_names(receiver)
-      yield @expression_names(index)
-    }
+    model.Indexed(receiver, index) => expression_names(receiver) + expression_names(index)
     model.NonNull(inner) => expression_names(inner)
     model.DeleteValue(inner) => expression_names(inner)
     model.Update(inner, _) => expression_names(inner)
     model.PrefixUpdate(_, inner) => expression_names(inner)
     model.Unary(_, inner) => expression_names(inner)
-    model.Sequence(left, right) => collect {
-      yield @expression_names(left)
-      yield @expression_names(right)
+    model.Sequence(left, right) => expression_names(left) + expression_names(right)
+    model.Assignment(target, _, right) => expression_names(target) + expression_names(right)
+    model.Ternary(test, consequent, alternate) => [@expression_names(test), @expression_names(consequent), @expression_names(alternate)]
+    model.TemplateValue(_, spans) => {
+      return [] when spans.is_empty()
+      var out = expression_names(spans[0].value)
+      for i in range(1, spans.len()) { out += expression_names(spans[i].value) }
+      out
     }
-    model.Assignment(target, _, right) => collect {
-      yield @expression_names(target)
-      yield @expression_names(right)
-    }
-    model.Ternary(test, consequent, alternate) => collect {
-      yield @expression_names(test)
-      yield @expression_names(consequent)
-      yield @expression_names(alternate)
-    }
-    model.TemplateValue(_, spans) => collect { for span in spans { yield @expression_names(span.value) } }
     model.FunctionExpression(function) => function_names(function)
     model.ImportMeta => ["import.meta"]
     model.InvalidImportMeta(name) => ["import." + name]
     model.PrivateName(_) => []
     model.YieldValue(operand, _) => if operand == null { [] } else { expression_names(operand) }
     model.ClassExpression(name, declaration) => [used for used in class_names(declaration) if used != name]
-    model.ArrayLiteral(items, _) => collect { for item in items { yield @expression_names(item) } }
+    model.ArrayLiteral(items, _) => {
+      return [] when items.is_empty()
+      var out = expression_names(items[0])
+      for i in range(1, items.len()) { out += expression_names(items[i]) }
+      out
+    }
     model.ObjectLiteral(elements, _) => collect {
       for element in elements {
         let nested = element.initializer
@@ -96,31 +104,33 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
         if let fallback = element.fallback { yield @expression_names(fallback) }
       }
     }
-    model.Construct(callee, arguments) => collect {
-      yield @expression_names(callee)
-      for arg in arguments ?? [] { yield @expression_names(arg) }
+    model.Construct(callee, arguments) => {
+      var out = expression_names(callee)
+      if let args = arguments { for arg in args { out += expression_names(arg) } }
+      out
     }
-    model.Apply(callee, arguments) => collect {
-      yield @expression_names(callee)
-      for arg in arguments { yield @expression_names(arg) }
+    model.Apply(callee, arguments) => {
+      var out = expression_names(callee)
+      for arg in arguments { out += expression_names(arg) }
+      out
     }
-    model.OptionalCall(callee, arguments) => collect {
-      yield @expression_names(callee)
-      for arg in arguments { yield @expression_names(arg) }
+    model.OptionalCall(callee, arguments) => {
+      var out = expression_names(callee)
+      for arg in arguments { out += expression_names(arg) }
+      out
     }
     model.OptionalAccess(receiver, _) => expression_names(receiver)
-    model.OptionalIndex(receiver, index) => collect {
-      yield @expression_names(receiver)
-      yield @expression_names(index)
-    }
+    model.OptionalIndex(receiver, index) => expression_names(receiver) + expression_names(index)
     model.SpreadValue(inner) => expression_names(inner)
-    model.TaggedTemplate(tag, _, spans) => collect {
-      yield @expression_names(tag)
-      for span in spans { yield @expression_names(span.value) }
+    model.TaggedTemplate(tag, _, spans) => {
+      var out = expression_names(tag)
+      for span in spans { out += expression_names(span.value) }
+      out
     }
-    model.ImportCall(_, arguments) => collect {
-      yield "import()"
-      for arg in arguments { yield @expression_names(arg) }
+    model.ImportCall(_, arguments) => {
+      var out = ["import()"]
+      for arg in arguments { out += expression_names(arg) }
+      out
     }
     else => []
   }
@@ -165,7 +175,7 @@ export pure function_names(function: model.FunctionValue) -> List[Str] {
       referenced += block_names(suite.statements)
     }
   }
-  [name for name in referenced if name not in bound]
+  unlisted(referenced, bound)
 }
 
 ## Free names of a class.
@@ -186,7 +196,7 @@ export pure class_names(declaration: model.ClassImplementation) -> List[Str] {
         }
         model.StaticBlock(suite) => {
           let hoisted = model.hoisted_vars(suite.statements)
-          yield @[name for name in block_names(suite.statements) if name != "this" and name not in hoisted]
+          yield @unlisted(block_names(suite.statements), ["this", @hoisted])
         }
         model.InstanceMethod(function) => yield @function_names(function)
         model.GetAccessor(function) => yield @function_names(function)
@@ -200,7 +210,12 @@ export pure class_names(declaration: model.ClassImplementation) -> List[Str] {
 
 pure block_declared_inner(statement: model.FunctionStatement) -> List[Str] {
   match statement {
-    model.Declaration(_, declarators) => collect { for declarator in declarators { yield @model.pattern_names(declarator.target) } }
+    model.Declaration(_, declarators) => {
+      return [] when declarators.is_empty()
+      var out = model.pattern_names(declarators[0].target)
+      for i in range(1, declarators.len()) { out += model.pattern_names(declarators[i].target) }
+      out
+    }
     model.LocalFunction(function) => [function.name]
     model.LocalClass(name, _) => [name]
     model.EnumDeclaration(name, _, _) => [name]
@@ -255,7 +270,7 @@ pure block_referenced_inner(statement: model.FunctionStatement) -> List[Str] {
         if let advance = step { yield @expression_names(advance) }
         yield @block_names(contents.statements)
       }
-      [name for name in inner if name not in scoped]
+      unlisted(inner, scoped)
     }
     model.ForEach(_, target, source, contents) => {
       let scoped = collect {
@@ -276,7 +291,7 @@ pure block_referenced_inner(statement: model.FunctionStatement) -> List[Str] {
         }
         yield @block_names(contents.statements)
       }
-      [@expression_names(source), @[name for name in inner if name not in scoped]]
+      [@expression_names(source), @unlisted(inner, scoped)]
     }
     model.Try(attempt, handler, cleanup) => collect {
       yield @block_names(attempt.statements)
@@ -287,7 +302,7 @@ pure block_referenced_inner(statement: model.FunctionStatement) -> List[Str] {
           yield @pattern_references(binding)
         }
         if let fallback = clause.fallback { yield @expression_names(fallback) }
-        yield @[name for name in block_names(clause.body.statements) if name not in bound]
+        yield @unlisted(block_names(clause.body.statements), bound)
       }
       if let final = cleanup { yield @block_names(final.statements) }
     }
@@ -400,7 +415,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
           if let advance = step { yield @expression_names(advance) }
           yield @block_names(contents.statements)
         }
-        referenced += [name for name in inner if name not in scoped]
+        referenced += unlisted(inner, scoped)
       }
       model.ForEach(_, target, source, contents) => {
         let scoped = collect {
@@ -422,7 +437,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
           yield @block_names(contents.statements)
         }
         referenced += expression_names(source)
-        referenced += [name for name in inner if name not in scoped]
+        referenced += unlisted(inner, scoped)
       }
       model.Try(attempt, handler, cleanup) => {
         referenced += block_names(attempt.statements)
@@ -433,7 +448,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
             referenced += pattern_references(binding)
           }
           if let fallback = clause.fallback { referenced += expression_names(fallback) }
-          referenced += [name for name in block_names(clause.body.statements) if name not in bound]
+          referenced += unlisted(block_names(clause.body.statements), bound)
         }
         if let final = cleanup { referenced += block_names(final.statements) }
       }
@@ -450,7 +465,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
       else => {}
     }
   }
-  [name for name in referenced if name not in declared]
+  unlisted(referenced, declared)
 }
 
 ## Names that keep a module import alive when a top-level statement declares the same name: a function's own name reads from its defaults or body count, and a namespace's own name counts when its members read it.
