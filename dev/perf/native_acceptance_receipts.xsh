@@ -48,7 +48,7 @@ export pure check_plan(plan: Plan) -> Result[Unit, Error] {
 ## plan must explicitly request output-size-v1; the builder cannot select it.
 export pure build_receipt_contract(plan: Any) -> Result[Str, Error] {
   let fields = plan.require(Map[Any])?
-  if "build_receipt_contract" not in fields { return "legacy-v1" }
+  return "legacy-v1" when "build_receipt_contract" not in fields
   let contract = fields.get("build_receipt_contract")?.require(Str)?
   guard contract in ["legacy-v1", "output-size-v1"] else { fail "unknown native build receipt contract" }
   contract

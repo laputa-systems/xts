@@ -24,25 +24,6 @@ export type Evidence = {
 ## Observed direct native runs, with separate qualification evidence.
 export type Qualified = {runs: List[Captured], artifacts: List[ArtifactDigest], evidence: Evidence}
 
-# Preserve the historical hash-only path. On a new explicitly selected
-# receipt contract, bracket the same hash with stable regular-file metadata.
-# This is an observation in owned scratch, not a retained immutable handle.
-proc observe_binary(output: Path, contract: Str) -> Result[ObservedBinary, Error] {
-  if contract == "legacy-v1" { return ObservedBinary(sha256: hash.sha256(output)?.hex(), size: null) }
-  guard contract == "output-size-v1" else { fail "unknown native build receipt contract" }
-  let before = fs.stat(output, follow_symlinks: false)?
-  guard before.kind == "file" and before.size > 0 and output.resolve()? == output and output.executable() else {
-    fail "native artifact is not a canonical nonempty regular executable"
-  }
-  let sha256 = hash.sha256(output)?.hex()
-  let after = fs.stat(output, follow_symlinks: false)?
-  guard after.kind == "file" and before.dev == after.dev and before.ino == after.ino and before.mode == after.mode
-    and before.size == after.size and before.mtime_ns == after.mtime_ns and before.ctime_ns == after.ctime_ns else {
-    fail "native artifact changed during identity observation"
-  }
-  ObservedBinary(sha256:, size: before.size)
-}
-
 # A tiny adapter generated into owned scratch: this avoids an unresolved static
 # import in ordinary XTS CI before the new Buildlib module is distributed.
 # The verified installer itself owns all extraction and cache operations.
@@ -57,6 +38,24 @@ print (json.encode({path: installed.path.display(), identity: installed.identity
   manifest_sha256: installed.manifest_sha256, acquisition: installed.acquisition, installation: installed.installation})?)
 """
 
+# Preserve the historical hash-only path. On a new explicitly selected
+# receipt contract, bracket the same hash with stable regular-file metadata.
+# This is an observation in owned scratch, not a retained immutable handle.
+proc observe_binary(output: Path, contract: Str) -> Result[ObservedBinary, Error] {
+  if contract == "legacy-v1" { return ObservedBinary(hash.sha256(output)?.hex(), null) }
+  guard contract == "output-size-v1" else { fail "unknown native build receipt contract" }
+  let before = fs.stat(output, follow_symlinks: false)?
+  guard before.kind == "file" and before.size > 0 and output.resolve()? == output and output.executable() else {
+    fail "native artifact is not a canonical nonempty regular executable"
+  }
+  let sha256 = hash.sha256(output)?.hex()
+  let after = fs.stat(output, follow_symlinks: false)?
+  guard after.kind == "file" and before.dev == after.dev and before.ino == after.ino and before.mode == after.mode
+    and before.size == after.size and before.mtime_ns == after.mtime_ns and before.ctime_ns == after.ctime_ns else {
+    fail "native artifact changed during identity observation"
+  }
+  ObservedBinary(sha256:, size: before.size)
+}
 
 proc list_artifacts(root: Path) -> Result[List[ArtifactDigest], Error] {
   let files = root.glob("**/*")?

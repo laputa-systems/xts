@@ -18,7 +18,7 @@ assert native.check_plan({...plan, manifest_sha256: ""}) is Err(_)
 
 # Missing contract preserves the historical revision-pinned plan; explicit
 # unknown or malformed values must not silently downgrade a requested proof.
-assert native.build_receipt_contract(json.decode(json.encode(plan)?)?)? == "legacy-v1"
+assert native.build_receipt_contract(json.decode("{}")?)? == "legacy-v1"
 assert native.build_receipt_contract(json.decode("""{"build_receipt_contract":"legacy-v1"}""")?)? == "legacy-v1"
 assert native.build_receipt_contract(json.decode("""{"build_receipt_contract":"output-size-v1"}""")?)? == "output-size-v1"
 for malformed in ["""{"build_receipt_contract":"unknown"}""", """{"build_receipt_contract":null}""", """{"build_receipt_contract":1}"""] {
