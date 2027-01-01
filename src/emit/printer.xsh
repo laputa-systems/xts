@@ -1348,6 +1348,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   guard let lowered = lowering.lower(source.statements, source.source.text, bindings) else { return Err(Unsupported) }
   var file = source
   file.statements = lowered
+  let source_lines = locations.line_starts(file.source.text)
   return Err(Unsupported) when file.escaped_keywords and !model.declaration_file(file.source.name)
   if !linked and hoist == .Whole and file.source.name.ends_with(".cts") {
     return commonjs_lines(file)
@@ -1637,7 +1638,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
       code = "export " + code
       repeated -= 1
     }
-    guard let point = locations.locate(file.source.text, stmt.span, previous) else { return Err(InvalidSpan) }
+    guard let point = locations.locate_lines(file.source.text, source_lines, stmt.span, previous) else { return Err(InvalidSpan) }
     if file.source.name.ends_with(".tsx") { code = tsx_breaks(code) }
     lines += [code]
     if code.starts_with("import ") or code.starts_with("export ") { module_seen = true }
@@ -1652,7 +1653,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     for index in range(line_breaks(code)) {
       var next_line = mapped_line + 1
       if index < starts.len() {
-        guard let inside = locations.locate(file.source.text, model.Span(start: starts[index], end: starts[index]), previous) else { return Err(InvalidSpan) }
+        guard let inside = locations.locate_lines(file.source.text, source_lines, model.Span(start: starts[index], end: starts[index]), previous) else { return Err(InvalidSpan) }
         previous = inside
         next_line = inside.line
       }
@@ -1664,7 +1665,7 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   return Err(Unsupported) when overload != null
   if hoist == .Whole and !linked and !model.declaration_file(file.source.name) and !module_seen and has_module_syntax(file) {
     let text = file.source.text
-    guard let point = locations.locate(text, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
+    guard let point = locations.locate_lines(text, source_lines, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
     lines += ["export {};"]
     segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
   }

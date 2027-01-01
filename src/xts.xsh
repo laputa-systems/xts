@@ -49,8 +49,9 @@ if args.len() == 2 and args[0] == "config" {
     exit 2
   }
   var previous = locations.origin
+  let lines = locations.line_starts(text)
   for item in removed {
-    guard let point = locations.locate(text, model.Span(start: item.start, end: item.end), previous) else { exit 3 }
+    guard let point = locations.locate_lines(text, lines, model.Span(start: item.start, end: item.end), previous) else { exit 3 }
     print f"{path}({point.line + 1},{point.column + 1}): error {item.code}: {item.message}"
     previous = point
   }

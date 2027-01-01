@@ -3844,7 +3844,7 @@ pure arrow_parameters_after_angle(state: scanner.Cursor) -> Bool {
     t = scanner.scan(t)
     break when depth == 0
   }
-  return false unless depth == 0 and operator_text(t) == "=>"
+  return false unless depth == 0 and t.text == "=" and operator_text(t) == "=>"
   true
 }
 
@@ -3897,7 +3897,7 @@ pure expression_start(next: scanner.Cursor) -> Bool {
 }
 
 pure follows_type_arguments(next: scanner.Cursor) -> Bool {
-  let operator = operator_text(next)
+  let operator = if next.text in operator_leads { operator_text(next) } else { "" }
   return true when next.text == "(" or next.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
   return false when operator in ["<", "+", "-"] or next.text.starts_with(">")
   return true when next.newline
@@ -3941,7 +3941,7 @@ pure type_arguments_extent(state: scanner.Cursor) -> Bool {
       return false when depth < 0
       atom = true when depth == 0 and levels.is_empty()
     } else if base {
-      let operator = operator_text(s)
+      let operator = if s.text in operator_leads { operator_text(s) } else { "" }
       let following = s.source.text.byte_at(s.end) ?? -1
       if s.kind == .Word {
         return false when s.text in statement_words
@@ -4019,7 +4019,7 @@ pure loose_type_arguments(state: scanner.Cursor, depth: Int) -> LooseTypeArgumen
   if s.diagnostics.is_empty() {
     let close = s
     s = expect(s, ">")
-    if s.diagnostics.is_empty() and operator_text(close) != ">" { s = reject(close, false) }
+    if s.diagnostics.is_empty() and (close.text != ">" or operator_text(close) != ">") { s = reject(close, false) }
   }
   LooseTypeArguments(cursor: s, ok: s.diagnostics.is_empty())
 }
@@ -4051,7 +4051,7 @@ pure type_arguments_expression(state: scanner.Cursor, depth: Int) -> TypeArgumen
   }
   let close = s
   s = expect(s, ">")
-  if s.diagnostics.is_empty() and operator_text(close) == ">" and follows_type_arguments(s) {
+  if s.diagnostics.is_empty() and close.text == ">" and operator_text(close) == ">" and follows_type_arguments(s) {
     if empty { s = postpone(s, state.start, close.end, "TS1099", "Type argument list cannot be empty.") }
     if trailing >= 0 { s = fail_span(s, trailing, trailing + 1, "TS1009", "Trailing comma not allowed.") }
     return TypeArguments(cursor: s, status: type_arguments_found, open: state.start, close: close.end, arguments: collected)
@@ -4100,6 +4100,7 @@ pure list_end(state: scanner.Cursor, closer: Str, after_spread: Bool) -> scanner
 }
 
 pure compound_assignment(state: scanner.Cursor) -> Bool {
+  return false unless state.text in operator_leads
   operator_text(state) in ["+=", "-=", "*=", "**=", "%=", "<<=", "&=", "|=", "^=", "&&=", "||=", "??="]
 }
 
@@ -4202,7 +4203,7 @@ pure missing_expression(state: scanner.Cursor) -> Bool {
     ">" => before != 61
     "|" => true
     "<" => operator_text(state) in ["<=", "<<", "<<="]
-    else => state.kind == .Punctuation and operator_text(state) != "=>"
+    else => state.kind == .Punctuation
   }
 }
 
@@ -5683,7 +5684,7 @@ pure unescaped_line_break(text: Str) -> Bool {
 pure update_operand_rejected(state: scanner.Cursor) -> Bool {
   return false unless state.diagnostics.is_empty()
   return false unless state.kind == .Word or state.kind == .Punctuation
-  if state.kind == .Punctuation { return operator_text(state) in ["++", "--", "!", "~", "+", "-"] }
+  if state.kind == .Punctuation { return state.text in ["+", "-", "!", "~"] and operator_text(state) in ["++", "--", "!", "~", "+", "-"] }
   return true when state.text in ["delete", "typeof", "void"]
   return true when state.text == "await" and state.context.async_context not in [await_none, await_script]
   state.text == "yield" and state.context.yield_context != yield_none
@@ -5814,14 +5815,14 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if s.text == "new" {
     s = expect(s, "new")
     if s.kind == .Word and s.text == "import" { s = fail_token(s, "TS1109", "Expression expected.") }
-    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] or operator_text(s).starts_with("<") { s = fail_token(s, "TS1109", "Expression expected.") }
+    if s.text in ["+", "-", "~", "!", "typeof", "void", "delete", "++", "--"] or (s.text == "<" and operator_text(s).starts_with("<")) { s = fail_token(s, "TS1109", "Expression expected.") }
     if s.text in ["await", "yield"] { s = reject(s, false) }
     let head = s
     let target = expression(s, minimum: unary_precedence, depth: depth + 1, callee: true)
     let target_end = target.cursor.previous_end
     s = target.cursor
     var construct_type_arguments: List[model.CallTypeArgument] = []
-    if operator_text(s) == "<" {
+    if s.text == "<" and operator_text(s) == "<" {
       let attempt = type_arguments_expression(s, depth + 1)
       if attempt.status != type_arguments_none { s = attempt.cursor }
       if attempt.status == type_arguments_found {
@@ -5831,7 +5832,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         }
       }
     }
-    if operator_text(s) == "?." { s = fail_span(s, s.start, s.start + 2, "TS1209", f"Invalid optional chain from new expression. Did you mean to call '{s.source.text.byte_slice(head.start, target_end - head.start)}()'?") }
+    if s.text == "?" and operator_text(s) == "?." { s = fail_span(s, s.start, s.start + 2, "TS1209", f"Invalid optional chain from new expression. Did you mean to call '{s.source.text.byte_slice(head.start, target_end - head.start)}()'?") }
     var items: List[model.ValueExpression]? = null
     if s.text == "(" {
       let open = s.start
@@ -6038,7 +6039,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             used_keys[known.name] = KeyUse("property", start: key_token.start, end: key_token.end)
           }
           var fallback: model.ValueExpression? = null
-          if operator_text(s) == "=" {
+          if s.text == "=" and operator_text(s) == "=" {
             s = postpone(s, s.start, s.end, "TS1312", "Did you mean to use a ':'? An '=' can only follow a property name when the containing object literal is part of a destructuring pattern.")
             let initial = expression(expect(s, "="), depth: depth + 1)
             fallback = initial.value
@@ -6302,7 +6303,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         let operand = expression(close, minimum: unary_precedence, depth: depth + 1)
         value = .AsExpression(operand.value, target)
         s = operand.cursor
-        if operator_text(s) == "**" {
+        if s.text == "*" and operator_text(s) == "**" {
           s = fail_span(s, state.start, s.previous_end, "TS17007", "A type assertion expression is not allowed in the left-hand side of an exponentiation expression. Consider enclosing the expression in parentheses.")
         }
       } else {
@@ -6312,7 +6313,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
   } else if s.text == "super" {
     let after = scanner.scan(s)
     var type_arguments: TypeArguments? = null
-    if operator_text(after) == "<" {
+    if after.text == "<" and operator_text(after) == "<" {
       let attempt = type_arguments_expression(after, depth + 1)
       if attempt.status == type_arguments_found { type_arguments = attempt }
     }
@@ -6412,7 +6413,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if (s.kind == .Punctuation or s.kind == .End) and missing_expression(s) {
       s = fail_token(s, "TS1109", "Expression expected.")
-    } else if s.source.name.ends_with(".tsx") and operator_text(s).starts_with("<") {
+    } else if s.source.name.ends_with(".tsx") and s.text == "<" and operator_text(s).starts_with("<") {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else {
       if s.context.record_sites and s.kind == .Word and identifier(s.text) and s.diagnostics.is_empty() {
@@ -6467,7 +6468,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       chain = chain_none
       continue
     }
-    var text = operator_text(s)
+    var text = if s.text in operator_leads { operator_text(s) } else { "" }
     if text == "?." and (s.source.text.byte_at(s.end + 1) ?? -1) in [48, 49, 50, 51, 52, 53, 54, 55, 56, 57] { text = "?" }
     if minimum == 0 and text != "" {
       if let operator = assignment_operator(text) {
@@ -6534,7 +6535,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = template.cursor
         chain = chain_open
         continue
-      } else if operator_text(s) == "<" {
+      } else if s.text == "<" and operator_text(s) == "<" {
         let attempt = type_arguments_expression(s, level)
         let template = attempt.cursor.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]
         if attempt.status == type_arguments_found and attempt.cursor.text == "(" and attempt.cursor.diagnostics.is_empty() {
@@ -6688,7 +6689,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
       continue
     }
-    if operator_text(s) == "<<" and !callee and !updated and !(value is .AsExpression(_, _)) and level < 48 {
+    if text == "<<" and !callee and !updated and !(value is .AsExpression(_, _)) and level < 48 {
       let attempt = loose_type_arguments(s, level)
       if attempt.ok and attempt.cursor.text == "(" and attempt.cursor.diagnostics.is_empty() {
         let inputs = argument_list(attempt.cursor, level + 1)
@@ -6697,7 +6698,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         continue
       }
     }
-    if operator_text(s) == "<" and !callee and !updated and !(value is .AsExpression(_, _)) and level < 48 {
+    if text == "<" and !callee and !updated and !(value is .AsExpression(_, _)) and level < 48 {
       let attempt = type_arguments_expression(s, level)
       if attempt.status == type_arguments_unknown {
         s = attempt.cursor
@@ -6716,7 +6717,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
             s.context.call_checks += [model.CallCheckSite(callee: value, argument_spans: inputs.spans, arguments: inputs.items, type_arguments: attempt.arguments, scopes: current_scopes(s))]
           }
           value = .Apply(value, inputs.items)
-        } else if (s.text == "." and !ellipsis_ahead(s)) or (operator_text(s) == "?." and skip(s, 2).kind == .Word) {
+        } else if (s.text == "." and !ellipsis_ahead(s)) or (s.text == "?" and operator_text(s) == "?." and skip(s, 2).kind == .Word) {
           s = postpone(s, attempt.open, attempt.close, "TS1477", "An instantiation expression cannot be followed by a property access.")
         }
         continue
@@ -7365,7 +7366,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       let asserted = s.text == "!" and s.kind == .Punctuation and !s.newline and target.pattern is .NamePattern(_)
       if asserted {
         s = scanner.scan(s)
-        if operator_text(s) == "=" {
+        if s.text == "=" and operator_text(s) == "=" {
           s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.")
         } else if s.text != ":" {
           s = postpone(s, definite.start, definite.end, "TS1264", "Declarations with definite assignment assertions must also have type annotations.")
@@ -7383,7 +7384,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
         }
       }
       var initializer: model.ValueExpression? = null
-      if operator_text(s) == "=" {
+      if s.text == "=" and operator_text(s) == "=" {
         if asserted and annotation != null { s = postpone(s, definite.start, definite.end, "TS1263", "Declarations with initializers cannot also have definite assignment assertions.") }
         var entry = expect(s, "=")
         if !entry.context.declaration_initializer { entry.context.declaration_initializer = true }
@@ -7734,7 +7735,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
       var head_assigned = false
       var head_plain_assign = false
       if kind == "in" and head.cursor.diagnostics.is_empty() and operand_reference(head.value) {
-        let text = operator_text(head.cursor)
+        let text = if head.cursor.text in operator_leads { operator_text(head.cursor) } else { "" }
         if let operator = assignment_operator(text) {
           let right = expression(consume_operator(head.cursor, text), minimum: precedence(.InOperator), depth: depth + 2)
           assigned_cursor = right.cursor
@@ -8102,7 +8103,7 @@ pure enum_declaration(state: scanner.Cursor, depth: Int, ambient: Bool) -> Parse
       var value = if let number = next { constants.whole(number) } else { constants.unfolded }
       if let step = next_float { value = constants.float_value(step) }
       var initializer: model.ValueExpression? = null
-      if operator_text(s) == "=" {
+      if s.text == "=" and operator_text(s) == "=" {
         var entry = expect(s, "=")
         let context = entry.context.async_context
         entry.context.async_context = await_none
@@ -8483,7 +8484,7 @@ pure misplaced_declaration(state: scanner.Cursor, depth: Int) -> Misplaced? {
 }
 
 pure statement_compound_error(state: scanner.Cursor) -> Bool {
-  return false unless state.kind == .Punctuation and state.diagnostics.is_empty()
+  return false unless state.kind == .Punctuation and state.diagnostics.is_empty() and state.text in operator_leads
   operator_text(state) in ["*=", "**=", "%=", "+=", "-=", "&=", "|=", "^=", "<<=", "&&=", "||=", "??="]
 }
 
@@ -9090,7 +9091,7 @@ pure optional_chain_ahead(state: scanner.Cursor) -> Bool {
   while s.text == "." and scanner.scan(s).kind == .Word {
     s = scanner.scan(scanner.scan(s))
   }
-  operator_text(s) == "?."
+  s.text == "?" and operator_text(s) == "?."
 }
 
 pure class_heritage(state: scanner.Cursor, depth: Int) -> Heritage {
@@ -9798,12 +9799,12 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
           }
         }
         var initial: model.ValueExpression? = null
-        if (erased or ambient) and operator_text(s) == "=" and !(ambient and "readonly" in seen and !typed) {
+        if (erased or ambient) and s.text == "=" and operator_text(s) == "=" and !(ambient and "readonly" in seen and !typed) {
           let value = scanner.scan(s)
           s = postpone(s, value.start, value.end, "TS1039", "Initializers are not allowed in ambient contexts.")
         }
         if !decorators.is_empty() and (erased or ambient or abstract_at != null) { s = postpone(s, decorated_at, decorated_end, "TS1206", "Decorators are not valid here.") }
-        if operator_text(s) == "=" {
+        if s.text == "=" and operator_text(s) == "=" {
           let {context: {super_key_call: outer_call_key, super_key_property: outer_property_key, ..}, ..} = s
           var entry = expect(s, "=")
           entry.context.async_context = await_none
