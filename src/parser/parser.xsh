@@ -4127,7 +4127,7 @@ pure argument_list(state: scanner.Cursor, depth: Int) -> Arguments {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
-      if s.text in ["=", "?", ":", "]"] or compound_assignment(s) {
+      if s.text in ["=", "?", ":", "]"] or (s.kind == .Punctuation and compound_assignment(s)) {
         s = fail_token(s, "TS1135", "Argument expression expected.")
         break
       }
@@ -6076,7 +6076,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
-        if s.text in ["=", ";", "?", ":"] or compound_assignment(s) {
+        if s.text in ["=", ";", "?", ":"] or (s.kind == .Punctuation and compound_assignment(s)) {
           s = fail_token(s, "TS1137", "Expression or comma expected.")
           break
         }
@@ -6387,7 +6387,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     if s.text == "." or (s.kind == .Word and s.text in reserved_words) { s = fail_token(s, "TS1109", "Expression expected.") }
     if s.text == "=" and minimum == unary_precedence and !s.context.arrow_parameters and s.context.async_context in [await_body, await_parameters] and s.source.text.byte_at(s.end) == 62 {
       s = fail_token(s, "TS1109", "Expression expected.")
-    } else if merge_marker(s) {
+    } else if s.kind == .Punctuation and s.text in ["<", "=", ">", "|"] and merge_marker(s) {
       let marker = s
       let following = skip_merge_marker(marker)
       if following.kind == .End and (minimum > 0 or expected) {
@@ -6410,7 +6410,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
     } else if s.text == "yield" and s.context.yield_context != yield_none and minimum > 0 {
       s = fail_token(s, "TS1109", "Expression expected.")
-    } else if missing_expression(s) {
+    } else if (s.kind == .Punctuation or s.kind == .End) and missing_expression(s) {
       s = fail_token(s, "TS1109", "Expression expected.")
     } else if s.source.name.ends_with(".tsx") and operator_text(s).starts_with("<") {
       s = fail_token(s, "TS1109", "Expression expected.")
@@ -6469,7 +6469,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     }
     var text = operator_text(s)
     if text == "?." and (s.source.text.byte_at(s.end + 1) ?? -1) in [48, 49, 50, 51, 52, 53, 54, 55, 56, 57] { text = "?" }
-    if minimum == 0 {
+    if minimum == 0 and text != "" {
       if let operator = assignment_operator(text) {
         if value is .ArrayLiteral(_, _) or value is .ObjectLiteral(_, _) {
           s = if operator == .Assign { assignment_pattern(s, state.start, value) } else { postpone(s, state.start, s.previous_end, "TS2364", "The left-hand side of an assignment expression must be a variable or a property access.") }
@@ -6728,6 +6728,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       if chain == chain_open { chain = chain_asserted }
       continue
     }
+    guard text != "" or (s.kind == .Word and s.text in ["in", "instanceof"]) else { break }
     guard let operator = binary_operator(s, text) else { break }
     break when s.newline and s.kind == .Word and !exact_word(s)
     let priority = precedence(operator)
@@ -6936,7 +6937,7 @@ pure expression_statement(state: scanner.Cursor) -> ParsedValue {
   if state.kind == .Word and state.text in reserved_words and !reserved_expression_start(state) {
     return ParsedValue(fail_token(state, "TS1128", "Declaration or statement expected."), .ReadName(""))
   }
-  if merge_marker(state) {
+  if state.kind == .Punctuation and state.text in ["<", "=", ">", "|"] and merge_marker(state) {
     return ParsedValue(skip_merge_marker(fail_token(state, "TS1185", "Merge conflict marker encountered.")), .ReadName("<"))
   }
   if state.source.name.ends_with(".tsx") and state.text == "<" and scanner.scan(state).text == "/" {
@@ -7037,7 +7038,7 @@ pure function_block(state: scanner.Cursor, depth: Int, switching = false, var_sc
         continue
       }
       let start = s.start
-      let using = using_follows(s)
+      let using = (s.text == "using" or s.text == "await") and using_follows(s)
       let using_at = s
       let parsed = function_statement(s, depth, list_element: true)
       s = parsed.cursor
@@ -7074,7 +7075,7 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
   }
   return Block(unsupported_construct(state, "function declaration as a branch statement"), []) when state.text == "function"
   var entry = state
-  if state.kind == .Word and (state.text == "class" or abstract_class_follows(state)) {
+  if state.kind == .Word and (state.text == "class" or (state.text == "abstract" and abstract_class_follows(state))) {
     let word = if state.text == "abstract" { scanner.scan(state) } else { state }
     let named = scanner.scan(word)
     var anchor = word
@@ -7090,7 +7091,7 @@ pure branch(state: scanner.Cursor, depth: Int) -> Block {
       entry = postpone(state, name.start, name.end, "TS1156", f"'{state.text}' declarations can only be declared inside a block.")
     }
   }
-  if using_follows(state) {
+  if (state.text == "using" or state.text == "await") and using_follows(state) {
     let word = if state.text == "await" { "await using" } else { "using" }
     entry = postpone(state, state.start, state.end, "TS1156", f"'{word}' declarations can only be declared inside a block.")
   }
@@ -7695,7 +7696,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
     s = expect(s, "await")
   }
   s = expect_token(s, "(")
-  let declares = using_follows(s, heading: true) or (s.kind == .Word and s.text in ["let", "const", "var"])
+  let declares = ((s.text == "using" or s.text == "await") and using_follows(s, heading: true)) or (s.kind == .Word and s.text in ["let", "const", "var"])
   if declares {
     let keyword = if s.text == "await" { scanner.scan(s) } else { s }
     let first = scanner.scan(keyword)
@@ -8172,7 +8173,7 @@ pure overload_follows(state: scanner.Cursor, named: scanner.Cursor) -> scanner.C
   var next = state
   let next_exported = next.text == "export"
   if next_exported { next = scanner.scan(next) }
-  if async_function_follows(next) { next = scanner.scan(next) }
+  if next.text == "async" and async_function_follows(next) { next = scanner.scan(next) }
   if next.text == "function" {
     next = scanner.scan(next)
     if next.text == "*" { next = scanner.scan(next) }
@@ -8313,13 +8314,13 @@ pure misplaced_export_clause(state: scanner.Cursor, next: scanner.Cursor, depth:
   }
   if next.text == "default" {
     let head = scanner.scan(next)
-    if head.text == "class" or abstract_class_follows(head) {
+    if head.text == "class" or (head.text == "abstract" and abstract_class_follows(head)) {
       let abstract = head.text == "abstract"
       let parsed = class_declaration(if abstract { scanner.scan(head) } else { head }, state.start, true, true, depth + 1, abstract:)
       let closed = expect(parsed.cursor, "}")
       return Misplaced(postpone(closed, state.start, state.end, "TS1184", "Modifiers cannot appear here."), [.LocalClass(parsed.name, parsed.declaration)])
     }
-    if head.text != "function" and !async_function_follows(head) {
+    if head.text != "function" and !(head.text == "async" and async_function_follows(head)) {
       let value = expression(head, depth: depth + 1)
       let closed = declaration_end(value.cursor)
       return Misplaced(postpone(closed, state.start, closed.previous_end, "TS1258", "A default export must be at the top level of a file or module declaration."), [.ExportDefaultValue(value.value)])
@@ -8713,10 +8714,10 @@ pure settle_overload_decls(state: scanner.Cursor, name: Str, type_parameters: Li
 
 pure function_statement(state: scanner.Cursor, depth: Int, exported = false, list_element = false) -> Block {
   return Block(reject(state, false), []) when depth >= 48
-  if merge_marker(state) {
+  if state.kind == .Punctuation and state.text in ["<", "=", ">", "|"] and merge_marker(state) {
     return Block(skip_merge_marker(fail_span(state, state.start, state.start + 7, "TS1185", "Merge conflict marker encountered.")), [])
   }
-  if list_element and statement_compound_error(state) {
+  if list_element and state.kind == .Punctuation and statement_compound_error(state) {
     return Block(fail_token(state, "TS1128", "Declaration or statement expected."), [])
   }
   if state.kind == .Word and state.text == "global" {
@@ -8759,7 +8760,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(fail_token(s, "TS1128", "Declaration or statement expected."), [])
   }
   return with_statement(s, depth) when s.kind == .Word and s.text == "with"
-  if (s.kind == .Word and s.text == "class") or abstract_class_follows(s) {
+  if (s.kind == .Word and s.text == "class") or (s.text == "abstract" and abstract_class_follows(s)) {
     let abstract = s.text == "abstract"
     let local = class_declaration(if abstract { scanner.scan(s) } else { s }, s.start, false, false, depth + 1, abstract:)
     let named = generated_class_name(local.cursor, local.name, local.declaration, false)
@@ -8776,7 +8777,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
   if s.text == "@" {
     let decorated = decorator_list(s, depth)
     s = decorated.cursor
-    let abstract = abstract_class_follows(s)
+    let abstract = s.text == "abstract" and abstract_class_follows(s)
     if abstract { s = scanner.scan(s) }
     if s.text != "class" {
       if s.text == "import" and import_equals_ahead(s) {
@@ -8799,7 +8800,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     let named = generated_class_name(marked, local.name, declaration, false)
     return Block(expect(named.cursor, "}"), [.LocalClass(named.name, declaration)])
   }
-  if (exported and s.kind == .Word and s.text in ["let", "const", "var"]) or lexical_or_var(s) or using_follows(s) {
+  if (exported and s.kind == .Word and s.text in ["let", "const", "var"]) or (s.kind == .Word and s.text in ["let", "const", "var"] and lexical_or_var(s)) or ((s.text == "using" or s.text == "await") and using_follows(s)) {
     let declaration = variable_statement(s, depth, exported:)
     s = declaration.cursor
     return Block(expect(s, ";"), declaration.statements) when s.text == ";"
@@ -8807,7 +8808,7 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     return Block(fail_token(s, "TS1005", "';' expected."), []) when spelled(s, "=>")
     return Block(fail_token(s, "TS1005", "',' expected."), [])
   }
-  if s.text == "function" or async_function_follows(s) {
+  if s.text == "function" or (s.text == "async" and async_function_follows(s)) {
     let asynchronous = s.text == "async"
     if asynchronous { s = expect(s, "async") }
     s = expect(s, "function")
@@ -9363,7 +9364,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         unterminated = false
         continue
       }
-      if merge_marker(s) {
+      if s.kind == .Punctuation and s.text in ["<", "=", ">", "|"] and merge_marker(s) {
         s = fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered.")
         break
       }
@@ -10501,9 +10502,9 @@ type AmbientMembers = {cursor: scanner.Cursor, values: Bool, statements: List[mo
 pure namespace_export_unexpected(head: scanner.Cursor) -> Bool {
   return false when head.text in ["as", "default", "@"]
   return false when head.kind == .Word and head.text in namespace_export_tolerated
-  return false when declaration_ahead(head) or namespace_ahead(head) or import_equals_ahead(head)
+  return false when (head.text in ["const", "let", "var", "function", "class", "enum", "async", "abstract", "interface", "type", "namespace", "module", "global", "import"] and declaration_ahead(head)) or ((head.text == "namespace" or head.text == "module") and namespace_ahead(head)) or (head.text == "import" and import_equals_ahead(head))
   return false when module_element_modifier(head) != null or async_declaration_modifier(head) != null
-  return false when using_follows(head)
+  return false when (head.text == "using" or head.text == "await") and using_follows(head)
   true
 }
 
@@ -10742,9 +10743,9 @@ pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.
   var s = scanner.scan(state)
   if exported and s.text == "default" {
     let head = scanner.scan(s)
-    if head.text == "function" or async_function_follows(head) {
+    if head.text == "function" or (head.text == "async" and async_function_follows(head)) {
       s = ambient_function(head, depth + 1, named: false).cursor
-    } else if head.text == "class" or abstract_class_follows(head) {
+    } else if head.text == "class" or (head.text == "abstract" and abstract_class_follows(head)) {
       let abstract = head.text == "abstract"
       s = expect(class_declaration(if abstract { scanner.scan(head) } else { head }, state.start, true, true, depth + 1, abstract:, ambient: true).cursor, "}")
     } else if head.text == "interface" and scanner.scan(head).kind == .Word {
@@ -10845,7 +10846,7 @@ pure declaration_ahead(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.diagnostics.is_empty()
   let next = scanner.scan(state)
   return true when state.text in ["const", "let", "var"] and (next.kind == .Word or next.text in ["{", "["] or (state.text != "let" and next.text in [";", "#"]))
-  return true when state.text in ["function", "class", "enum"] or async_function_follows(state) or abstract_class_follows(state) or abstract_declare_class_follows(state)
+  return true when state.text in ["function", "class", "enum"] or (state.text == "async" and async_function_follows(state)) or (state.text == "abstract" and (abstract_class_follows(state) or abstract_declare_class_follows(state)))
   return next.kind == .Word and !next.newline when state.text in ["interface", "type"]
   return namespace_name(next) and !next.newline when state.text in ["namespace", "module"]
   if state.text == "global" {
@@ -10921,7 +10922,7 @@ pure ambient_statement(state: scanner.Cursor, depth: Int) -> Block {
   let next = scanner.scan(state)
   if state.text in ["interface", "type"] or (state.text == "const" and next.text == "enum") { return function_statement(state, depth + 1) }
   return ambient_declarators(state, depth) when state.text in ["const", "let", "var"]
-  return ambient_function(state, depth) when state.text == "function" or async_function_follows(state)
+  return ambient_function(state, depth) when state.text == "function" or (state.text == "async" and async_function_follows(state))
   return ambient_space(state, depth) when state.text in ["namespace", "module"]
   if state.text == "global" {
     guard next.text == "{" else {
@@ -11077,7 +11078,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
       }
       if exported and head.text == "default" {
         let after = scanner.scan(head)
-        if after.text == "class" or abstract_class_follows(after) {
+        if after.text == "class" or (after.text == "abstract" and abstract_class_follows(after)) {
           let abstract = after.text == "abstract"
           let parsed = class_declaration(if abstract { scanner.scan(after) } else { after }, start, false, true, depth + 1, abstract:)
           var declaration = parsed.declaration
@@ -11089,7 +11090,7 @@ pure namespace_declaration(state: scanner.Cursor, depth: Int, dotted = false) ->
           yield model.NamespaceMember(exported: true, statement:)
           continue
         }
-        if after.text == "function" or async_function_follows(after) {
+        if after.text == "function" or (after.text == "async" and async_function_follows(after)) {
           let asynchronous = after.text == "async"
           s = expect(if asynchronous { expect(after, "async") } else { after }, "function")
           let generator = s.text == "*"
@@ -11179,7 +11180,7 @@ pure module_candidate(state: scanner.Cursor) -> Bool {
   }
   if s.start != state.start {
     return after.text not in ["class", "abstract", "interface"] when s.text == "default"
-    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or async_function_follows(s) or namespace_ahead(s) or import_equals_ahead(s) or s.text == "=" or (s.text == "export" and scanner.scan(s).text in ["=", "default"])
+    return (s.kind == .Word and s.text in ["const", "let", "var", "function", "enum", "using"]) or (s.text == "await" and using_follows(s)) or (s.text == "async" and async_function_follows(s)) or ((s.text == "namespace" or s.text == "module") and namespace_ahead(s)) or (s.text == "import" and import_equals_ahead(s)) or s.text == "=" or (s.text == "export" and scanner.scan(s).text in ["=", "default"])
   }
   return after.text in ["(", ".", "<"] or import_equals_ahead(s) when s.text == "import"
   return false when s.text == "class"
@@ -11234,7 +11235,7 @@ pure module_body(state: scanner.Cursor) -> ModuleParsed {
   }
   if exporting and s.text == "default" {
     let head = expect(s, "default")
-    if head.text == "function" or async_function_follows(head) {
+    if head.text == "function" or (head.text == "async" and async_function_follows(head)) {
       let asynchronous = head.text == "async"
       s = expect(if asynchronous { expect(head, "async") } else { head }, "function")
       let generator = s.text == "*"
@@ -12120,7 +12121,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
     var origin = s
     while s.kind != .End and s.diagnostics.is_empty() {
       origin = s
-      if merge_marker(s) {
+      if s.kind == .Punctuation and s.text in ["<", "=", ">", "|"] and merge_marker(s) {
         s = skip_merge_marker(fail_span(s, s.start, s.start + 7, "TS1185", "Merge conflict marker encountered."))
         continue
       }
@@ -12335,18 +12336,18 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         if !decorated.decorators.is_empty() { s = postpone(s, late.start, after.previous_end, "TS8038", "Decorators may not appear after 'export' or 'export default' if they also appear before 'export'.") }
         decorated = Decorated(cursor: after, decorators: decorated.decorators + written.decorators, sites: decorated.sites + written.sites, positions: decorated.positions + written.positions)
         if after.text == "default" { s = postpone(s, late.start, after.previous_end, "TS1206", "Decorators are not valid here.") }
-        if decorated_default and s.text != "class" and !abstract_class_follows(s) { s = reject(s, false); break }
+        if decorated_default and s.text != "class" and !(s.text == "abstract" and abstract_class_follows(s)) { s = reject(s, false); break }
       }
       if !exporting and s.text == "default" and !decorated.decorators.is_empty() {
         let after = scanner.scan(s)
-        if after.text == "class" or abstract_class_follows(after) {
+        if after.text == "class" or (after.text == "abstract" and abstract_class_follows(after)) {
           s = scanner.scan(postpone(s, s.start, s.end, "TS1029", "'export' modifier must precede 'default' modifier."))
           decorated_default = true
         }
       }
       if !decorated.decorators.is_empty() {
         let head = if exporting and s.text == "default" { scanner.scan(s) } else { s }
-        if !(head.text == "class" or abstract_class_follows(head)) {
+        if !(head.text == "class" or (head.text == "abstract" and abstract_class_follows(head))) {
           if !exporting and !ambient_source(source.name) and head.text == "using" {
             let after = scanner.scan(s)
             if after.kind == .Word or after.text in ["{", "[", ";"] or after.kind == .End {
@@ -12500,7 +12501,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           if name != "" { s = note_signature_function(s, name, parsed.signature) }
           if name != "" { s.context.callables += [scanner.ScopedBinding(name:, scopes: current_scopes(s))] }
           if name != "" and parsed.signature.parameters.is_empty() and name not in s.context.zero_functions { s.context.zero_functions += [name] }
-        } else if using_follows(s) {
+        } else if (s.text == "using" or s.text == "await") and using_follows(s) {
           let declared = variable_statement(s, 0)
           s = declared.cursor
           var awaited = false
@@ -12713,7 +12714,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
 
         terminator = "}"
-      } else if !ambient_source(source.name) and (s.text == "class" or abstract_class_follows(s) or (exporting and s.text == "default" and (scanner.scan(s).text == "class" or abstract_class_follows(scanner.scan(s))))) {
+      } else if !ambient_source(source.name) and (s.text == "class" or (s.text == "abstract" and abstract_class_follows(s)) or (exporting and s.text == "default" and (scanner.scan(s).text == "class" or (scanner.scan(s).text == "abstract" and abstract_class_follows(scanner.scan(s)))))) {
         let default_export = decorated_default or s.text == "default"
         if default_export {
           let word = if decorated_default { s } else { scanner.scan(s) }
@@ -12744,7 +12745,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let named = scanner.scan(scanner.scan(s))
           s = expect(defaulting(s, .FunctionDefault, start, model.Span(start: named.start, end: named.end)), "default")
         }
-        if !default_export and s.text not in ["function", "="] and !async_function_follows(s) {
+        if !default_export and s.text not in ["function", "="] and !(s.text == "async" and async_function_follows(s)) {
           s = fail_span(s, start, start + 6, "TS1128", "Declaration or statement expected.")
           break
         }
@@ -13144,7 +13145,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         }
       } else if !exporting and s.kind == .Word and s.text == "abstract" and abstract_statement_error(s) {
         s = fail_token(s, "TS1434", "Unexpected keyword or identifier.")
-      } else if statement_compound_error(s) {
+      } else if s.kind == .Punctuation and statement_compound_error(s) {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
       } else if s.text in ["}", ")", ".", ":", ","] or (s.text == "?" and operator_text(s) == "?") {
         s = fail_token(s, "TS1128", "Declaration or statement expected.")
