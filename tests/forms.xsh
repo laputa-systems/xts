@@ -2447,6 +2447,19 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+## A JSX attribute list that meets a token inside JSX children ends the tag there without failing the parent, a spread attribute missing `...` parses its expression and resumes the attribute list, and a closing tag without its name reports TS17002 at the position right after `</`.
+type JsxRecoveryRow = {source: Str, code: Str, start: Int}
+for row in [
+  JsxRecoveryRow(source: "const x = <div><span title={props props.title}>t</span><>{p\n}</></div>;\nexport {};\n", code: "TS2657", start: 10),
+  JsxRecoveryRow(source: "function f() { return <div{props.children}</div>; }\nexport {};\n", code: "TS17008", start: 23),
+  JsxRecoveryRow(source: "function f() { return <div>{props.children}</\nexport {};\n", code: "TS17002", start: 45),
+  JsxRecoveryRow(source: "function f() { return <div><div className=>x</div></div>; }\nexport {};\n", code: "TS1003", start: 41),
+] {
+  let failure = parse_tsx(row.source)
+  assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), row.source
+  assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
+}
+
 ## A JSX element with two attributes of the same name reports TS17001 at the repeated name and the tag still parses; names are case-sensitive and spread attributes do not repeat a name.
 type JsxDuplicate = {source: Str, start: Int}
 for row in [

@@ -3644,11 +3644,19 @@ pure unary_value(value: model.ValueExpression) -> Bool {
   value is .Negate(_) or value is .TypeOfValue(_) or value is .DeleteValue(_) or value is .Unary(_, _) or value is .AwaitValue(_)
 }
 
+pure same_line_literal(state: scanner.Cursor) -> Bool {
+  let after = scanner.peek(state)
+  !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
+}
+
 pure await_follows(state: scanner.Cursor) -> Bool {
   return false unless state.kind == .Word and state.text == "await"
   return true when state.context.async_context not in [await_none, await_script]
-  let after = scanner.peek(state)
-  !after.newline and after.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric]
+  same_line_literal(state)
+}
+
+pure variable_declaration_kind(kind: model.Kind) -> Bool {
+  kind is .Constant(_) or kind is .ExportLet(_) or kind is .ArrowLet(_) or kind is .ExportConstruction(_, _) or kind is .ExportMemberCall(_, _) or kind is .ExportString(_) or kind is .ExportInteger(_)
 }
 
 pure yield_follows(state: scanner.Cursor) -> Bool {
@@ -4598,7 +4606,27 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
         return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       if !ellipsis_ahead(dots) {
-        return JsxOpening(cursor: jsx_add(dots, dots.start, dots.end, "TS1005", "'...' expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+        let marked = jsx_add(cursor, dots.start, dots.end, "TS1005", "'...' expected.")
+        let carried = marked.diagnostics
+        let parsed = sequence(jsx_stripped(dots), depth + 1)
+        let resumed = jsx_reattach(parsed.cursor, carried)
+        if jsx_new_unsupported(carried, parsed.cursor.diagnostics) {
+          return JsxOpening(cursor: jsx_refuse(resumed, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
+        }
+        if !parsed.cursor.diagnostics.is_empty() {
+          return JsxOpening(cursor: resumed, name: "", attributes: [], after: at, self_closing: false, ok: false)
+        }
+        if resumed.kind == .Punctuation and resumed.text == "}" {
+          attributes += [.JsxSpread(parsed.value)]
+          sites += [model.JsxAttributeSite(spread: true, name: "", name_span: model.Span(start: token.start, end: resumed.end), kind: "spread", text: "", expression: parsed.value)]
+          cursor = resumed
+          pos = resumed.end
+          continue
+        }
+        let missing = jsx_add(resumed, resumed.start, resumed.end, "TS1005", "'}' expected.")
+        cursor = missing
+        pos = resumed.start
+        continue
       }
       let carried = dots.diagnostics
       let spread = spread_operand(jsx_stripped(dots), depth, "TS1109", "Expression expected.")
@@ -4622,6 +4650,16 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
       return JsxOpening(cursor: jsx_refuse(spread_cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
     if token.kind == .Punctuation and token.text == "<" {
+      let slash = (token.source.text.byte_at(token.start + 1) ?? -1) == 47 and (token.source.text.byte_at(token.start + 2) ?? -1) != 42
+      if slash {
+        let marked = jsx_add(cursor, token.start, token.start + 2, "TS1003", "Identifier expected.")
+        if cursor.context.jsx_children > 0 {
+          return JsxOpening(cursor: marked, name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+        }
+        cursor = marked
+        pos = token.start + 2
+        continue
+      }
       # tsc reports TS1003 for a tag opener in attribute position and ends the attribute list there without consuming it.
       let marked = jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected.")
       return JsxOpening(cursor: marked, name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
@@ -4631,7 +4669,11 @@ pure jsx_opening(state: scanner.Cursor, at: Int, depth: Int) -> JsxOpening {
     }
     if token.kind != .Word {
       if token.diagnostics.len() == cursor.diagnostics.len() and token.kind != .End {
-        return JsxOpening(cursor: jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected."), name: "", attributes: [], after: at, self_closing: false, ok: false)
+        let marked = jsx_add(cursor, token.start, token.end, "TS1003", "Identifier expected.")
+        if cursor.context.jsx_children > 0 {
+          return JsxOpening(cursor: marked, name: named.name, attributes:, sites:, after: token.start, self_closing: true, ok: true, start: at, name_start: named.start)
+        }
+        return JsxOpening(cursor: marked, name: "", attributes: [], after: at, self_closing: false, ok: false)
       }
       return JsxOpening(cursor: jsx_refuse(cursor, at), name: "", attributes: [], after: at, self_closing: false, ok: false)
     }
@@ -4808,8 +4850,10 @@ pure jsx_unclosed_tag(cursor: scanner.Cursor, text: Str, from: Int, fragment: Bo
 pure jsx_children(state: scanner.Cursor, from: Int, depth: Int, tag: Str, fragment: Bool, start: Int, name_start: Int, parent: Str) -> JsxChildren {
   var entered = state
   entered.context.brace_lists += 1
+  entered.context.jsx_children += 1
   var result = jsx_children_inner(entered, from, depth, tag, fragment, start, name_start, parent)
   result.cursor.context.brace_lists = state.context.brace_lists
+  result.cursor.context.jsx_children = state.context.jsx_children
   result
 }
 
@@ -4851,8 +4895,11 @@ pure jsx_children_inner(state: scanner.Cursor, from: Int, depth: Int, tag: Str, 
           return JsxChildren(cursor: gt, children: [], after: from, ok: false)
         }
         if gt.kind != .Punctuation or gt.text != ">" {
-          let added = jsx_add(gt, gt.start, gt.end, "TS1005", "'>' expected.")
-          return JsxChildren(cursor: added, children: [], after: from, ok: false)
+          var marked = jsx_add(gt, gt.start, gt.end, "TS1005", "'>' expected.")
+          if closing.name != tag and !(parent != "" and closing.name == parent) {
+            marked = jsx_add(marked, pos + 2, pos + 3, "TS17002", f"Expected corresponding JSX closing tag for '{tag}'.")
+          }
+          return JsxChildren(cursor: marked, children: [], after: gt.start, ok: false)
         }
         if closing.name == tag {
           return JsxChildren(cursor: gt, children:, after: gt.end, ok: true)
@@ -4861,7 +4908,7 @@ pure jsx_children_inner(state: scanner.Cursor, from: Int, depth: Int, tag: Str, 
           let added = jsx_add(gt, name_start, name_start + 1, "TS17008", f"JSX element '{tag}' has no corresponding closing tag.")
           return JsxChildren(cursor: added, children:, after: gt.end, ok: true, parent_closed: true)
         }
-        let added = jsx_add(gt, closing.start, closing.start + 1, "TS17002", f"Expected corresponding JSX closing tag for '{tag}'.")
+        let added = jsx_add(gt, pos + 2, pos + 3, "TS17002", f"Expected corresponding JSX closing tag for '{tag}'.")
         return JsxChildren(cursor: added, children:, after: gt.end, ok: true)
       }
       let child = jsx_node(cursor, pos, depth + 1, parent: tag)
@@ -6279,7 +6326,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           if let parsed = node.value {
             value = parsed
             s = scanner.scan(jsx_at(node.cursor, node.after))
-            if s.kind == .Punctuation and s.text == "<" {
+            if s.kind == .Punctuation and s.text == "<" and (s.source.text.byte_at(s.end) ?? -1) != 47 {
               s = jsx_add(s, state.start, state.start + 1, "TS2657", "JSX expressions must have one parent element.")
             }
           } else {
@@ -13158,7 +13205,10 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
         s = reject(s, false)
       }
 
-      let implicit = terminator == ";" and s.text != ";" and (s.kind == .End or s.newline or s.text == "}")
+      # tsc parses a top-level `await` that is not followed on its line by an operand as the
+      # start of its own statement, so the previous statement's missing semicolon is recovered.
+      let await_statement = terminator == ";" and s.kind == .Word and s.text == "await" and !s.context.script and !s.newline and !same_line_literal(s) and !variable_declaration_kind(kind)
+      let implicit = terminator == ";" and s.text != ";" and (s.kind == .End or s.newline or s.text == "}" or await_statement)
       if implicit and s.newline and s.kind != .End and expression_kind(kind) and (s.text in ["(", "["] or s.kind in [scanner.TemplateHead, scanner.NoSubstitutionTemplate]) {
         s = reject(s, false)
       }

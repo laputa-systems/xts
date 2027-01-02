@@ -123,6 +123,7 @@ export type CursorContext = {
   ambient_depth: Int = 0,
   block_depth: Int = 0,
   brace_lists: Int = 0,
+  jsx_children: Int = 0,
   void_names: List[Str] = [],
   void_callables: List[Str] = [],
   private_uses: List[PrivateUse],
