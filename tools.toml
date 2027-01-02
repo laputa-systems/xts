@@ -17,7 +17,7 @@ sha256 = "79651dccb8071d203ce0aebe94ca9b76d809cd94b0dea1ede9de0dce6dcdc594"
 
 [xsht.aarch64-linux-musl]
 url = "https://github.com/laputa-systems/xsh/releases/download/release-07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb/xsht-release-07c42cdadc5a6ecb4aacf157fa3355d5ab8137fb-aarch64-linux-musl"
-size = 36482448
+size = 36482248
 sha256 = "4637d893a001c5506adc363c80bfa365f704226a8717cac63a44b2c038d83145"
 
 [targets.x86_64-linux-musl]
