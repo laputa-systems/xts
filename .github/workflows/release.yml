@@ -16,7 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: dev/acquire xsh
+      - run: dev/acquire
+      - run: dev/acquire --offline
       - run: .work/tools/xsh dev/release.xsh -- "$GITHUB_REF_NAME" "$RUNNER_TEMP/out"
       - name: Publish release
         env:

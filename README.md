@@ -7,12 +7,13 @@ XTS is an experimental TypeScript 7.1 toolchain written in XSH. It checks, erase
 Releases are tagged `release-<sha>` and attach `xts-release-<sha>.tar.gz`, `SHA256SUMS` and `RELEASE`. Extract the archive into an install directory and run `./xts`; symlink it onto `PATH` if you want `xts` from any directory. The launcher resolves its own location, so it also works through a symlink and from any working directory.
 
 ```sh
-sha=release-<sha>
-curl -fsSL "https://github.com/laputa-systems/xts/releases/download/$sha/xts-release-<sha>.tar.gz" -o xts-release.tar.gz
-curl -fsSL "https://github.com/laputa-systems/xts/releases/download/$sha/SHA256SUMS" -o SHA256SUMS
+sha=<40-character-revision>
+tag=release-$sha
+curl -fsSL "https://github.com/laputa-systems/xts/releases/download/$tag/xts-release-$sha.tar.gz" -o "xts-release-$sha.tar.gz"
+curl -fsSL "https://github.com/laputa-systems/xts/releases/download/$tag/SHA256SUMS" -o SHA256SUMS
 sha256sum -c SHA256SUMS
 mkdir -p "$HOME/.local/xts"
-tar -xzf xts-release.tar.gz -C "$HOME/.local/xts"
+tar -xzf "xts-release-$sha.tar.gz" -C "$HOME/.local/xts"
 ln -s "$HOME/.local/xts/xts" "$HOME/.local/bin/xts"
 xts --version
 ```
