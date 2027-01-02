@@ -191,7 +191,7 @@ export type PatternProperty = {key: Str, target: Pattern, fallback: ValueExpress
 ## An elision has no target. A default applies when the source element is undefined, and a rest element is written with a leading `...`.
 export type PatternElement = {target: Pattern?, fallback: ValueExpression?, rest: Bool = false}
 
-## Binding patterns keep names, renames, defaults and rest targets in source order.
+## Binding patterns keep names, renames, defaults and rest targets in source order. NamePattern keeps the written spelling of an identifier with Unicode escapes; pattern_names decodes it.
 export enum Pattern { NamePattern(Str), ObjectPattern(List[PatternProperty], Bool), ArrayPattern(List[PatternElement], Bool) }
 
 ## Parameters bind a pattern. The receiver parameter binds the name this and is erased.
@@ -222,7 +222,7 @@ export type TemplateValueSpan = {value: ValueExpression, literal: TemplateText}
 ## The binding is absent for a catch clause without a parameter.
 export type CatchClause = {binding: Pattern?, body: Suite, fallback: ValueExpression? = null}
 
-## Nested expressions retain evaluation order through type erasure. Omitted is an array hole. A yield without an operand has none, and a delegating yield is written with a star.
+## Nested expressions retain evaluation order through type erasure. Omitted is an array hole. A yield without an operand has none, and a delegating yield is written with a star. ReadName keeps the written spelling of an identifier with Unicode escapes; plain_name decodes it.
 export enum ValueExpression {
   ReadName(Str), AsExpression(ValueExpression, SignatureType), Negate(ValueExpression), TypeOfValue(ValueExpression),
   Scalar(LiteralType), PropertyAccess(ValueExpression, Str), ParenthesizedValue(ValueExpression),
@@ -436,8 +436,8 @@ export type AmbientModuleRecord = {name: Str, exports: List[AmbientExport], span
 ## An ambient function declaration of a declaration file outside an ambient module body.
 export type AmbientFunction = {name: Str, signature: Signature, span: Span}
 
-## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Escaped names is set when an identifier is written with a Unicode escape, which emit does not preserve. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order. Ambient modules lists the `declare module` bodies of a declaration file with their exported shapes.
-export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], escaped_keywords: Bool = false, module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = [], ambient_functions: List[AmbientFunction] = [], ambient_templates: List[AmbientTemplateSite] = [], ambient_aliases: List[AmbientAliasSite] = []}
+## Diagnostics are in discovery order. Template breaks are the source offsets that start a line inside a value template, ascending. Withheld lists the checker errors of a declaration file, which skipLibCheck hides. Checks lists a semantic diagnostic the parser kept when it was asked to check without blocking emit. Import types lists bare import type nodes without a qualifier, in source order. Ambient modules lists the `declare module` bodies of a declaration file with their exported shapes.
+export type Parsed = {source: Source, statements: List[Statement], diagnostics: List[Diagnostic], template_breaks: List[Int] = [], module_await: Bool = false, withheld: List[Diagnostic] = [], checks: List[Diagnostic] = [], import_types: List[ImportTypeSite] = [], directives: List[Directive] = [], calls: List[CallSite] = [], body_calls: List[CallSite] = [], ambient_modules: List[AmbientModuleRecord] = [], ambient_functions: List[AmbientFunction] = [], ambient_templates: List[AmbientTemplateSite] = [], ambient_aliases: List[AmbientAliasSite] = []}
 
 ## Program-local symbol slot.
 export nominal type SymbolId = {generation: Int, index: Int}
@@ -611,7 +611,7 @@ export pure has_module_syntax(text: Str, statements: List[Statement]) -> Bool {
 ## Names bound by a pattern in source order, including rest targets.
 export pure pattern_names(pattern: Pattern) -> List[Str] {
   match pattern {
-    NamePattern(name) => [name]
+    NamePattern(name) => [plain_name(name)]
     ObjectPattern(properties, _) => collect { for property in properties { yield @pattern_names(property.target) } }
     ArrayPattern(elements, _) => collect {
       for element in elements {
@@ -727,4 +727,78 @@ export pure ambient_module_match(pattern: Str, specifier: Str) -> Bool {
   return false when "*" in suffix
   return false unless specifier.starts_with(prefix) and specifier.ends_with(suffix)
   specifier.byte_len() >= prefix.byte_len() + suffix.byte_len()
+}
+
+pure hex_digit(text: Str, at: Int) -> Int? {
+  let byte = text.byte_at(at) ?? -1
+  return byte - 48 when byte >= 48 and byte <= 57
+  return byte - 55 when byte >= 65 and byte <= 70
+  return byte - 87 when byte >= 97 and byte <= 102
+  null
+}
+
+pure hex4(value: Int) -> Str {
+  let alphabet = "0123456789abcdef"
+  var text = ""
+  var left = value
+  for _ in range(4) {
+    text = alphabet.byte_slice(left % 16, 1) + text
+    left /= 16
+  }
+  text
+}
+
+pure unicode_scalar(point: Int) -> Str? {
+  return null when point < 0 or point > 1114111
+  let encoded = if point > 65535 {
+    let rest = point - 65536
+    "\\u" + hex4(55296 + rest / 1024) + "\\u" + hex4(56320 + rest % 1024)
+  } else {
+    "\\u" + hex4(point)
+  }
+  guard let decoded = json.decode("\"" + encoded + "\"") else { return null }
+  guard let scalar = decoded.require(Str) else { return null }
+  scalar
+}
+
+## An identifier written with Unicode escapes keeps the written spelling; plain_name decodes it to the name the program uses.
+export pure plain_name(written: Str) -> Str {
+  return written unless "\\" in written
+  var out = ""
+  let limit = written.byte_len()
+  var at = 0
+  var part = 0
+  while at < limit {
+    let byte = written.byte_at(at) ?? -1
+    if byte != 92 { at += 1; continue }
+    out += written.byte_slice(part, at - part)
+    return written when (written.byte_at(at + 1) ?? -1) != 117
+    var index = at + 2
+    var point = 0
+    if index < limit and (written.byte_at(index) ?? -1) == 123 {
+      index += 1
+      var digits = 0
+      while index < limit and (written.byte_at(index) ?? -1) != 125 {
+        guard let digit = hex_digit(written, index) else { return written }
+        point = point * 16 + digit
+        digits += 1
+        return written when digits > 6 or point > 1114111
+        index += 1
+      }
+      return written when digits == 0 or index >= limit
+      index += 1
+    } else {
+      return written when index + 4 > limit
+      for step in range(4) {
+        guard let digit = hex_digit(written, index + step) else { return written }
+        point = point * 16 + digit
+      }
+      index += 4
+    }
+    guard let scalar = unicode_scalar(point) else { return written }
+    out += scalar
+    at = index
+    part = index
+  }
+  out + written.byte_slice(part, limit - part)
 }

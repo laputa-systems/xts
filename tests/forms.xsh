@@ -2447,6 +2447,19 @@ for row in [
   assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
 }
 
+## A JSX attribute list that meets a token inside JSX children ends the tag there without failing the parent, a spread attribute missing `...` parses its expression and resumes the attribute list, and a closing tag without its name reports TS17002 at the position right after `</`.
+type JsxRecoveryRow = {source: Str, code: Str, start: Int}
+for row in [
+  JsxRecoveryRow(source: "const x = <div><span title={props props.title}>t</span><>{p\n}</></div>;\nexport {};\n", code: "TS2657", start: 10),
+  JsxRecoveryRow(source: "function f() { return <div{props.children}</div>; }\nexport {};\n", code: "TS17008", start: 23),
+  JsxRecoveryRow(source: "function f() { return <div>{props.children}</\nexport {};\n", code: "TS17002", start: 45),
+  JsxRecoveryRow(source: "function f() { return <div><div className=>x</div></div>; }\nexport {};\n", code: "TS1003", start: 41),
+] {
+  let failure = parse_tsx(row.source)
+  assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), row.source
+  assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span.start == row.start, row.source
+}
+
 ## A JSX element with two attributes of the same name reports TS17001 at the repeated name and the tag still parses; names are case-sensitive and spread attributes do not repeat a name.
 type JsxDuplicate = {source: Str, start: Int}
 for row in [
@@ -3451,6 +3464,23 @@ for row in [
   Form(source: "\\u0061: switch (x) { default: break \\u0061; }\nexport {};\n", code: "\\u0061: switch (x) { default: break \\u0061; }\nexport {};"),
   Form(source: "\\u{61}: for (;;) { break \\u{61}; }\nexport {};\n", code: "\\u{61}: for (; ; ) { break \\u{61}; }\nexport {};"),
   Form(source: "const enum E { \\u0041 = 1 }\nE.\\u0041;\nexport {};\n", code: "1;\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
+## Binding and reference identifiers keep their written escapes; plain and escaped spellings of the same name are one binding.
+for row in [
+  Form(source: "const \\u0061 = 1;\na++;\n\\u0061++;\nexport {};\n", code: "const a = 1;\na++;\n\\u0061++;\nexport {};"),
+  Form(source: "let \\u0062 = 2;\n\\u0062 += 1;\nexport {};\n", code: "let \\u0062 = 2;\n\\u0062 += 1;\nexport {};"),
+  Form(source: "var \\u0064 = 4;\n\\u0064 = 5;\nexport {};\n", code: "var \\u0064 = 4;\n\\u0064 = 5;\nexport {};"),
+  Form(source: "function f(\\u0076: number): number { return \\u0076; }\nexport {};\n", code: "function f(\\u0076) { return \\u0076; }\nexport {};"),
+  Form(source: "const g = (\\u0077: number) => \\u0077;\nexport {};\n", code: "const g = (\\u0077) => \\u0077;\nexport {};"),
+  Form(source: "for (const \\u0064 of [1]) { \\u0064; }\nexport {};\n", code: "for (const \\u0064 of [1]) { \\u0064; }\nexport {};"),
+  Form(source: "try { } catch (\\u0065) { \\u0065; }\nexport {};\n", code: "try { } catch (\\u0065) { \\u0065; }\nexport {};"),
+  Form(source: "class C { m() { return \\u0066; } }\nvar \\u0066 = 1;\nexport {};\n", code: "class C { m() { return \\u0066; } }\nvar \\u0066 = 1;\nexport {};"),
+  Form(source: "const { \\u0062: \\u0063 } = { b: 1 };\n\\u0063;\nexport {};\n", code: "const { \\u0062: \\u0063 } = { b: 1 };\n\\u0063;\nexport {};"),
 ] {
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
