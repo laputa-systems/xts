@@ -32,6 +32,42 @@ Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', {
 for (const name of ['offsetWidth', 'clientWidth', 'scrollWidth', 'offsetLeft']) {
   Object.defineProperty(window.HTMLElement.prototype, name, { get: () => 100, configurable: true });
 }
+// happy-dom 14.12.3 has no HTMLTableElement: table parts parse as generic elements and tBodies, rows, cells and cellIndex are undefined, while the dashboard scripts read them.
+const childrenNamed = (node, names) => [...node.children].filter((child) => names.includes(child.tagName));
+if (!('tBodies' in document.createElement('table'))) Object.defineProperties(window.HTMLElement.prototype, {
+  tBodies: {
+    get() {
+      return this.tagName === 'TABLE' ? childrenNamed(this, ['TBODY']) : undefined;
+    },
+    configurable: true,
+  },
+  rows: {
+    get() {
+      if (this.tagName === 'TABLE') {
+        return [...this.children].flatMap((child) => {
+          if (child.tagName === 'TR') return [child];
+          if (['THEAD', 'TBODY', 'TFOOT'].includes(child.tagName)) return childrenNamed(child, ['TR']);
+          return [];
+        });
+      }
+      return ['THEAD', 'TBODY', 'TFOOT'].includes(this.tagName) ? childrenNamed(this, ['TR']) : undefined;
+    },
+    configurable: true,
+  },
+  cells: {
+    get() {
+      return this.tagName === 'TR' ? childrenNamed(this, ['TD', 'TH']) : undefined;
+    },
+    configurable: true,
+  },
+  cellIndex: {
+    get() {
+      if (!['TD', 'TH'].includes(this.tagName) || !this.parentElement) return -1;
+      return childrenNamed(this.parentElement, ['TD', 'TH']).indexOf(this);
+    },
+    configurable: true,
+  },
+});
 const copied = [];
 Object.defineProperty(window.navigator, 'clipboard', {
   value: { writeText: (text) => { copied.push(text); return Promise.resolve(); } },
@@ -41,8 +77,9 @@ const rows = (window.depsFake = {});
 void rows;
 
 const html = readFileSync(join(pages, page), 'utf8');
-const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((match) => match[1]);
-document.write(html.replace(/<script src="[^"]+"><\/script>/g, ''));
+const scriptTag = /<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g;
+const scripts = [...html.matchAll(scriptTag)].map((match) => match[1]);
+document.write(html.replace(scriptTag, ''));
 note('page', page, 'body', document.body.innerHTML.length);
 
 class FakeGraph {
@@ -222,6 +259,26 @@ if (page === 'weight.html') {
       const view = handle.parseHash(hash);
       note('parseHash', JSON.stringify(hash), JSON.stringify(view), JSON.stringify(handle.formatHash(view)));
     }
+  }
+}
+
+if (page === 'lines.html') {
+  for (const button of all('[data-closure]').slice(0, 3)) await step('closure ' + (button.getAttribute('data-closure') ?? ''), () => fire(button, 'click'));
+  for (const hash of ['#closure=server', '#closure=fleet', '#split=language', '#language=Rust', '#unknown=1', '']) {
+    await step('hash ' + JSON.stringify(hash), () => { window.location.hash = hash; fire(window, 'hashchange'); });
+  }
+}
+
+if (page === 'stack.html') {
+  for (const chip of all('.stack-chip[data-repo]').slice(0, 6)) {
+    const repo = chip.getAttribute('data-repo') ?? '';
+    await step('chip enter ' + repo, () => fire(chip, 'mouseenter'));
+    await step('chip click ' + repo, () => fire(chip, 'click'));
+  }
+  for (const button of all('button[data-tie]').slice(0, 3)) await step('tie ' + (button.getAttribute('data-tie') ?? ''), () => fire(button, 'click'));
+  await step('stack escape', () => fire(document.body, 'keydown', { key: 'Escape' }));
+  for (const hash of ['#repo=joshuarli/ctrs', '#repo=laputa-systems/xsh', '#repo=bad', '']) {
+    await step('hash ' + JSON.stringify(hash), () => { window.location.hash = hash; fire(window, 'hashchange'); });
   }
 }
 

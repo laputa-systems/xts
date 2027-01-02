@@ -87,18 +87,34 @@ let node = path.absolute(fp"{args[3]}")?
 let deps = path.absolute(fp"{args[4]}")?
 
 guard snapshot.file_sha(xsh) in [
-  "e5aba37fe0a5d0673f47422f4be63c1d586c615d1b9896cdec93ffca3526fc69",
-  "dd41deaf3cc7c417c21dbb52e6fa7e65fc60d71e249cab65d91d3234a45bee38",
-  "83c6d1f7231aafd396cba00176d8bbbf9771d06d98984f9adc76b712c5b627af",
+  "4b0022dda40070cdd3f9e253a4f4b6e3fb3fc6b3fce5810c64c8ef569f09108f",
+  "79651dccb8071d203ce0aebe94ca9b76d809cd94b0dea1ede9de0dce6dcdc594",
+  "f3a93bb7f20b83c7bbf1f38fee2abf1546237dfc807b329f457f4083777a7de6",
+  "aac252f4985e67b0ca9938e4a6bc300a66c00e0460e401bf260f29dfd8bfab19",
+  "ec932b40daa2bf4d88fe65cc1a842f22ed9d8bd727e494fd5f54993f54d77688",
+  "1e30ebac0ab89de2ca6180e3036a77552cec90c1c58c14ef70b921984a7a892d",
+  "9d09a682c77cb61481977663fa2aaa08ecc81122b55b14e2ff766b6f0f1fd22b",
+  "12d860807ad0ae6e93c8faea6bfef065cf564c7f0541e8287f4387c0afbfc7e6",
+  "f240c2dd24050eb665606ef7a941219e95a6ec46fd9b0fdc7bd9b6294b1cd009",
 ] else {
   print f"unexpected XSH digest: {args[0]} has sha256 {snapshot.file_sha(xsh)}"
   exit 2
 }
-guard snapshot.file_sha(tsrs) == "7773130f65bf439f3098544d5195a065ce191b8423f6c041051768d29a54e51e" else {
+guard snapshot.file_sha(tsrs) in [
+  "7773130f65bf439f3098544d5195a065ce191b8423f6c041051768d29a54e51e",
+  "5df5caa2f34776a5c073487b63f4668ac7977af98229a6e77331a461ba0e547c",
+  "7092f37195f125bb27768ac62c632c370daf5c2be26c3d5577138fcf7f548cbd",
+  "cf805d4c2424226b7bd45d06446d09a0d6a8657c0e5ca437a92c952a5e179e1e",
+  "6be8f6113b589097cfe40b331e657ba2ffb12cc6b13e5291d16f76849e0fdf20",
+  "3fb9de42effd71ab8bdebc79f66720499afa1061e9832c93179698c1165b9d84",
+] else {
   print f"unexpected tsrs digest: {args[1]} has sha256 {snapshot.file_sha(tsrs)}"
   exit 2
 }
-guard snapshot.file_sha(bun) == "f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916" else {
+guard snapshot.file_sha(bun) in [
+  "1a41a4c12c8d5ea97ae760da50fdd914a8c912214ac12581026530f75f3a3a00",
+  "f3566d9efae4ec00f41bf7d827fb062b160d25ae25200d47ecd5ec0beaabb916",
+] else {
   print f"unexpected Bun digest: {args[2]} has sha256 {snapshot.file_sha(bun)}"
   exit 2
 }
