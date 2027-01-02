@@ -37,7 +37,7 @@ guard args.len() == 1 or (args.len() == 2 and args[1] == "--tamper") else {
 }
 
 let tamper = args.len() == 2
-let tsc = fp"{args[0]}"
+let tsc = path.absolute(fp"{args[0]}")?
 
 proc finish(receipt: Map[Any], verdict: Str, code: Int) [error, process] -> Int {
   var filled = receipt
