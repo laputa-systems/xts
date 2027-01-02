@@ -1,11 +1,11 @@
 ##! Qualify XTS's native checker on the current Stuff Worker project against Microsoft tsc 7.1.2.
+use dev.external.snapshot
 use src.checker.standard
 use src.core.locations
 use src.core.model
 use src.project.program
 use src.resolve.resolver
 
-type Recorded = {name: Str, sha256: Str}
 type Expected = {path: Str, line: Int, column: Int, code: Str}
 type XtsDiag = {file: Str, line: Int, column: Int, code: Str, message: Str, unsupported: Bool}
 type ControlSpec = {label: Str, file: Str, find: Str, replace: Str, code: Str = "", column: Int = 0}
@@ -38,11 +38,6 @@ guard args.len() == 1 or (args.len() == 2 and args[1] == "--tamper") else {
 
 let tamper = args.len() == 2
 let tsc = fp"{args[0]}"
-
-proc file_sha(path: Path) -> Str {
-  if let Ok(digest) = hash.sha256(path) { return digest.hex() }
-  "missing"
-}
 
 proc finish(receipt: Map[Any], verdict: Str, code: Int) [error, process] -> Int {
   var filled = receipt
@@ -107,47 +102,45 @@ let dirty: List[List[Str]] = collect {
   for line in status_run.stdout.split("\n") {
     continue when line.byte_len() < 4
     let path = line.byte_slice(3, line.byte_len() - 3)
-    yield [path, file_sha(fp"{path}")]
+    yield [path, snapshot.file_sha(fp"{path}")]
   }
 }
 receipt["git"] = {head: head_run.stdout.trim(), dirty: dirty}
 
 let fixtures = [
-  Recorded(name: "entry.ts", sha256: "45d1faf8cc39531f3de7732eb1965c09a7982c61c36d162a40c862715e5b1b0b"),
-  Recorded(name: "tsconfig.json", sha256: "b16120b0613e7ffc3278a3de532dcb2d9bb58abae151546fd0a6b0201a6f65c9"),
-  Recorded(name: "src/coordinator.ts", sha256: "42e71b11dbd0bcd7293141389f02dac2e5db065e605f3fe8324031922e2d981c"),
-  Recorded(name: "src/gateway.ts", sha256: "a5ef7c7ba2ea5f31ce678852bd0ea80a36a6d2baa6e2e423bdd757eb985411ea"),
-  Recorded(name: "src/globals.d.ts", sha256: "8301ac01215cf8bfd129aaa88b2a1c941cfdad4297e96b01b6a393b564cb4f2e"),
-  Recorded(name: "src/runtime-types.ts", sha256: "6260b19bc68c1d878e93d4be13847d564a534980df54ef4e365b35da9647cf05"),
-  Recorded(name: "src/s3.ts", sha256: "13163467dd58deaff18be1ca5ecc5508328c768325722468680a93dc434fa206"),
-  Recorded(name: "src/sigv4.ts", sha256: "a75a0d5268c540535208c160f1a43116eea3451bad941a9a45b6a6315acc173b"),
-  Recorded(name: "src/telemetry.ts", sha256: "62cc391e99da5e7cbc17f9bb49ba3dbe6aea564d8ed030a2ed774edf01101e6b"),
-  Recorded(name: "build/wasm/stuff_worker.d.ts", sha256: "7f795925dd1ade7f5a69c10bcb24f4d90ef0454bd2d58b0b726dedb7fed85ae0"),
-  Recorded(name: "build/wasm/stuff_worker.js", sha256: "9fd9c45a33bde63731cc6637fb596127074a895ea53a34d8a64ad38fec260865"),
-  Recorded(name: "build/wasm/stuff_worker_bg.wasm.d.ts", sha256: "653fa74fee0c6390b174f6118a7f3239fa7551ee89dac161a3e5d31dc6da875a"),
-  Recorded(name: "vendor/stats-producer/frames.d.ts", sha256: "56ec696cae79aaf82dbf1ec93ce3ac68a0a7240591adf895aa4c51046e1b38da"),
-  Recorded(name: "vendor/stats-producer/frames.js", sha256: "04a21e3cb238644aebadc3bf5cc481dd6077bfa8dd4c4f368fbc233fdad6d076"),
-  Recorded(name: "vendor/stats-producer/index.d.ts", sha256: "114bda3a1972e646e6778004f26142b0e3fbcd9af1e733f77868c53b354292eb"),
-  Recorded(name: "vendor/stats-producer/index.js", sha256: "ec0668bc9bd88865fea0b178940bc10aeccc4aedbfca492eee4001420ed197c8"),
-  Recorded(name: "vendor/stats-producer/protocol.d.ts", sha256: "50fd40b4b834695b08ab68f0d304dcb43a3e8934af1e52df8175a5df19dfdbaf"),
-  Recorded(name: "vendor/stats-producer/protocol.js", sha256: "a7a3c2072169266d65143a32453341dac88e51775e87da86b7f5c9cf1b3b8d53"),
-  Recorded(name: "vendor/stats-producer/upstream.json", sha256: "012d7537c33f40b271ffacce1967e72041fe97353f3d7aa7e0aeb89a6a18b475"),
+  snapshot.Recorded(name: "entry.ts", sha256: "45d1faf8cc39531f3de7732eb1965c09a7982c61c36d162a40c862715e5b1b0b"),
+  snapshot.Recorded(name: "tsconfig.json", sha256: "b16120b0613e7ffc3278a3de532dcb2d9bb58abae151546fd0a6b0201a6f65c9"),
+  snapshot.Recorded(name: "src/coordinator.ts", sha256: "42e71b11dbd0bcd7293141389f02dac2e5db065e605f3fe8324031922e2d981c"),
+  snapshot.Recorded(name: "src/gateway.ts", sha256: "a5ef7c7ba2ea5f31ce678852bd0ea80a36a6d2baa6e2e423bdd757eb985411ea"),
+  snapshot.Recorded(name: "src/globals.d.ts", sha256: "8301ac01215cf8bfd129aaa88b2a1c941cfdad4297e96b01b6a393b564cb4f2e"),
+  snapshot.Recorded(name: "src/runtime-types.ts", sha256: "6260b19bc68c1d878e93d4be13847d564a534980df54ef4e365b35da9647cf05"),
+  snapshot.Recorded(name: "src/s3.ts", sha256: "13163467dd58deaff18be1ca5ecc5508328c768325722468680a93dc434fa206"),
+  snapshot.Recorded(name: "src/sigv4.ts", sha256: "a75a0d5268c540535208c160f1a43116eea3451bad941a9a45b6a6315acc173b"),
+  snapshot.Recorded(name: "src/telemetry.ts", sha256: "62cc391e99da5e7cbc17f9bb49ba3dbe6aea564d8ed030a2ed774edf01101e6b"),
+  snapshot.Recorded(name: "build/wasm/stuff_worker.d.ts", sha256: "7f795925dd1ade7f5a69c10bcb24f4d90ef0454bd2d58b0b726dedb7fed85ae0"),
+  snapshot.Recorded(name: "build/wasm/stuff_worker.js", sha256: "ba66ac1e473d6f35288675aaac63b55751460717cc70c7599292d1ae141b1403"),
+  snapshot.Recorded(name: "build/wasm/stuff_worker_bg.wasm.d.ts", sha256: "653fa74fee0c6390b174f6118a7f3239fa7551ee89dac161a3e5d31dc6da875a"),
+  snapshot.Recorded(name: "vendor/stats-producer/frames.d.ts", sha256: "56ec696cae79aaf82dbf1ec93ce3ac68a0a7240591adf895aa4c51046e1b38da"),
+  snapshot.Recorded(name: "vendor/stats-producer/frames.js", sha256: "04a21e3cb238644aebadc3bf5cc481dd6077bfa8dd4c4f368fbc233fdad6d076"),
+  snapshot.Recorded(name: "vendor/stats-producer/index.d.ts", sha256: "114bda3a1972e646e6778004f26142b0e3fbcd9af1e733f77868c53b354292eb"),
+  snapshot.Recorded(name: "vendor/stats-producer/index.js", sha256: "ec0668bc9bd88865fea0b178940bc10aeccc4aedbfca492eee4001420ed197c8"),
+  snapshot.Recorded(name: "vendor/stats-producer/protocol.d.ts", sha256: "50fd40b4b834695b08ab68f0d304dcb43a3e8934af1e52df8175a5df19dfdbaf"),
+  snapshot.Recorded(name: "vendor/stats-producer/protocol.js", sha256: "a7a3c2072169266d65143a32453341dac88e51775e87da86b7f5c9cf1b3b8d53"),
+  snapshot.Recorded(name: "vendor/stats-producer/upstream.json", sha256: "012d7537c33f40b271ffacce1967e72041fe97353f3d7aa7e0aeb89a6a18b475"),
 ]
 var inputs: List[List[Str]] = []
-for file in fixtures {
-  let path = f"{fixture_root}/{file.name}"
-  let digest = file_sha(fp"{path}")
-  guard digest == file.sha256 else {
+match snapshot.verify_inputs(fixture_root, fixtures) {
+  Ok(checked) => { inputs = checked }
+  Err(error) => {
     receipt["inputs"] = inputs
-    print f"input mismatch: {path} has sha256 {digest}, recorded {file.sha256}"
-    let code = finish(receipt, f"input-mismatch: {path}", 2)
+    print $error.message
+    let code = finish(receipt, f"input-mismatch: {error.message}", 2)
     exit code
   }
-  inputs += [[path, digest]]
 }
 receipt["inputs"] = inputs
 
-let tsc_digest = file_sha(tsc)
+let tsc_digest = snapshot.file_sha(tsc)
 guard tsc_digest in [
   "e3da09cd5f0df936cc6d15af4ec891be4cddcfe1787d4657afd576847cf45d29",
   "0adaee78a80a98212ef25e0d85ebcb73ab94e18384decb7a57a79608006d2502",
@@ -183,10 +176,10 @@ guard lib_sources.len() == 59 else {
 var lib_digest_lines = ""
 for name in [source.name for source in lib_sources] |> sort() {
   let path = fp"{lib_dir}/{name}"
-  lib_digest_lines += f"{name}:{file_sha(path)}\n"
+  lib_digest_lines += f"{name}:{snapshot.file_sha(path)}\n"
 }
 fp"{root}/lib-closure.txt".write(lib_digest_lines)
-let lib_digest = file_sha(fp"{root}/lib-closure.txt")
+let lib_digest = snapshot.file_sha(fp"{root}/lib-closure.txt")
 receipt["lib"] = {directory: f"{lib_dir}", target: "es2022", lib: ["ES2022", "DOM", "DOM.Iterable"], files: lib_sources.len(), digest: lib_digest}
 print f"libs: {lib_sources.len()} es2022,dom,dom.iterable declaration files sha256 {lib_digest}"
 
@@ -218,7 +211,7 @@ let derived_tsconfig = json.encode(
   },
 )? + "\n"
 fp"{pkg}/tsconfig.json".write(derived_tsconfig)
-receipt["derived"] = {"tsconfig.json": file_sha(fp"{pkg}/tsconfig.json")}
+receipt["derived"] = {"tsconfig.json": snapshot.file_sha(fp"{pkg}/tsconfig.json")}
 
 let clean_run = run.capture --text sh -c "cd \"$1\" && shift && exec \"$@\"" sh $pkg $tsc -p tsconfig.json
 let clean_output = (clean_run.stdout + clean_run.stderr).trim()
