@@ -1,17 +1,1 @@
-{
-  "kind": "ticket",
-  "version": 2,
-  "ref": {
-    "repo": "laputa-systems/xts",
-    "id": "XTS-7"
-  },
-  "title": "An exported function whose body starts with an assignment is rejected unless it is a setter",
-  "priority": "P3",
-  "state": "open",
-  "problem": "A body that starts with `name = ...`, `name += ...` or `name -= ...` is read as an ExportSetter. Any other shape (`export function f(a: any) { a = 1 }`, a body of two parameters, a right side that is not a decimal integer, or more than one statement) now parses as a general module statement and emits, but the linker, the bundler and the checker report Unsupported for it. Where: src/parser/parser.xsh parse (the exported function branch and setter_operation), tests/modules.xsh; verified on ee585c0.",
-  "recommendation": "Teach the linker to bundle a general function body that writes an exported binding, with the binding renamed, and link module-level statements in an entry or dependency. The rows in tests/modules.xsh and tests/toplevel.xsh assert the fail-closed contract and must become linker-level expectations with a bundle test.",
-  "scope": [
-    "src/parser/parser.xsh",
-    "tests/modules.xsh"
-  ]
-}
+{"completion":{"revision":"7e74d297ed29d6994372a0ccb938a67efedd411c","verified":"PR #138: the integer module linker links general module statements and function bodies for Bundle/CheckedBundle: new src/build/rename.xsh AST renamer, Computed/Function initializers and a per-statement Step list in src/build/modules.xsh, program.xsh routing, checker local-export and print resolution; new tests/bundle.xsh plus tests/modules.xsh and tests/toplevel.xsh rows; fail-closed rows unchanged. Lanes gates at 73495a08 all green (14 named tests, seeds identical, four harnesses qualified, score gained 0 lost 0); integrator re-check at 424973a7: guard and 8 affected tests rc 0."},"kind":"ticket","priority":"P3","problem":"A body that starts with `name = ...`, `name += ...` or `name -= ...` is read as an ExportSetter. Any other shape (`export function f(a: any) { a = 1 }`, a body of two parameters, a right side that is not a decimal integer, or more than one statement) now parses as a general module statement and emits, but the linker, the bundler and the checker report Unsupported for it. Where: src/parser/parser.xsh parse (the exported function branch and setter_operation), tests/modules.xsh; verified on ee585c0.","recommendation":"Teach the linker to bundle a general function body that writes an exported binding, with the binding renamed, and link module-level statements in an entry or dependency. The rows in tests/modules.xsh and tests/toplevel.xsh assert the fail-closed contract and must become linker-level expectations with a bundle test.","ref":{"id":"XTS-7","repo":"laputa-systems/xts"},"resolution":"done","scope":["src/parser/parser.xsh","tests/modules.xsh"],"state":"closed","title":"An exported function whose body starts with an assignment is rejected unless it is a setter","version":2}

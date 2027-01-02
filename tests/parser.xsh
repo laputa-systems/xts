@@ -3692,3 +3692,19 @@ let exported_phase_declaration = parse("export declare defer X {}\nexport {};\n"
 assert exported_phase_declaration.diagnostics[0].code == "TS1146" and exported_phase_declaration.diagnostics[0].span == model.Span(start: 14, end: 14)
 assert parse("declare defer class C {}\nexport {};\n").diagnostics[0].code == "TS1434"
 assert parse("declare defer\nX {}\nexport {};\n").diagnostics[0].code == "TS1434"
+
+## In a module a top-level statement whose missing semicolon would land on `await` on the same line ends before it so await starts its own statement, while a variable declaration keeps its separator error, as tsc recovers them.
+type AwaitRecovery = {source: Str, code: Str, start: Int, end: Int}
+for row in [
+  AwaitRecovery(source: "type A = number await\nexport {};\n", code: "TS1109", start: 22, end: 28),
+  AwaitRecovery(source: "type A = number await;\nexport {};\n", code: "TS1109", start: 21, end: 22),
+  AwaitRecovery(source: "interface I {} await\nexport {};\n", code: "TS1109", start: 21, end: 27),
+  AwaitRecovery(source: "const x = 1 await\nexport {};\n", code: "TS1005", start: 12, end: 17),
+  AwaitRecovery(source: "type A = number await 1\nexport {};\n", code: "TS1005", start: 16, end: 21),
+] {
+  let failure = parse(row.source)
+  assert failure.statements.is_empty() and !failure.diagnostics.is_empty(), row.source
+  assert failure.diagnostics[0].code == row.code and failure.diagnostics[0].span == model.Span(start: row.start, end: row.end), row.source
+}
+let awaited_statement = parse("type A = number await\nfoo();\nexport {};\n")
+assert awaited_statement.diagnostics.is_empty() and awaited_statement.module_await, "awaited statement"

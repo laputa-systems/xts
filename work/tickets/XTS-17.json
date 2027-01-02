@@ -1,17 +1,1 @@
-{
-  "kind": "ticket",
-  "version": 2,
-  "ref": {
-    "repo": "laputa-systems/xts",
-    "id": "XTS-17"
-  },
-  "title": "Re-exports whose module the compile does not hold are refused",
-  "priority": "P3",
-  "state": "open",
-  "problem": "Whether `export { name }` of an import and `export { name } from \"m\"` print depends on what the module exports. The project decides it only for relative specifiers among the sources of the same compile, so a package, a `paths` specifier, an `export *` cycle and a JSON or CSS module are refused, where tsc keeps a name it cannot resolve. A barrel that re-exports from a subdirectory needs that source in the same compile, which `program.directory` does not load for emit. A comment before the first statement of a script is dropped, where tsc keeps it. Where: src/emit/printer.xsh `erased_export`; src/project/exports.xsh.",
-  "recommendation": "Let the caller say that a compile holds the whole program. A specifier that then does not resolve keeps its names, as in tsc, and the corpus runner can say it for every case.",
-  "scope": [
-    "src/emit/printer.xsh",
-    "src/project/exports.xsh"
-  ]
-}
+{"completion":{"revision":"51313f96b2b6784c8b244618c69fe8cd301e2be1","verified":"PR #137: `exports.resolved` follows tsc extension substitution for explicit `.ts/.tsx/.jsx/.mts/.cts` specifiers, `program.compile(..., .Emit)` and `library.transpile` pass `whole: true` so unresolved re-exports (packages, JSON/CSS, missing modules) keep their names, and program emit parses the caller's declaration files; 44-case whole-project matrix 40/44 (remaining 4 are the pre-existing package.json `types` subpath gap) and 18/18 suffix probe; tests in tests/reexports.xsh and tests/library.xsh. All lane gates green, climb score gained 0 lost 0."},"kind":"ticket","priority":"P3","problem":"Whether `export { name }` of an import and `export { name } from \"m\"` print depends on what the module exports. The project decides it only for relative specifiers among the sources of the same compile, so a package, a `paths` specifier, an `export *` cycle and a JSON or CSS module are refused, where tsc keeps a name it cannot resolve. A barrel that re-exports from a subdirectory needs that source in the same compile, which `program.directory` does not load for emit. A comment before the first statement of a script is dropped, where tsc keeps it. Where: src/emit/printer.xsh `erased_export`; src/project/exports.xsh.","recommendation":"Let the caller say that a compile holds the whole program. A specifier that then does not resolve keeps its names, as in tsc, and the corpus runner can say it for every case.","ref":{"id":"XTS-17","repo":"laputa-systems/xts"},"resolution":"done","scope":["src/emit/printer.xsh","src/project/exports.xsh"],"state":"closed","title":"Re-exports whose module the compile does not hold are refused","version":2}

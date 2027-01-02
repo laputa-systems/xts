@@ -1,18 +1,1 @@
-{
-  "kind": "ticket",
-  "version": 2,
-  "ref": {
-    "repo": "laputa-systems/xts",
-    "id": "XTS-24"
-  },
-  "title": "Escaped identifiers print decoded, and TS1451 is missing",
-  "priority": "P4",
-  "state": "open",
-  "problem": "`scan_word` flags a word whose decoded text is a keyword, and the printer refuses the whole file while that flag is set. Retiring the refusal turns three tsc-accepted units `incorrect` (`conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts`, `#e.ts`): XTS prints decoded names (`in`, `default`, `class`) where tsc keeps the raw spelling (`\\u{69}n`, `def\\u0061ult`, `\\u0063lass`), one class-field-name position diverges, and `#e.ts` needs TS1451 (`'#a'` as a bare field value) which XTS does not report. The measured removal patch is `.work/tmp/escaped-keywords-removal.patch` in the primary checkout (scratch). Where: src/emit/printer.xsh `escaped_keywords` refusal; src/parser/parser.xsh `scan_word`; src/core/model.xsh.",
-  "recommendation": "Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.",
-  "scope": [
-    "src/emit/printer.xsh",
-    "src/parser/parser.xsh",
-    "src/core/model.xsh"
-  ]
-}
+{"completion":{"revision":"15a304a07689f4d3e4b4410afa0057d76e0d1a87","verified":"PR #141: identifiers with Unicode escapes keep their written spelling and print verbatim (ReadName/Pattern.NamePattern), semantic lookups decode via model.plain_name; the `escaped_keywords` flag/setter/model field/printer refusal deleted; scannerUnicodeEscapeInKeyword2.ts#a.ts and #e.ts emit as tsc prints them; 127 corpus units with escaped identifiers compared against the pinned tsc oracle pass. Lane gates all green, score gained 0 lost 0."},"kind":"ticket","priority":"P4","problem":"`scan_word` flags a word whose decoded text is a keyword, and the printer refuses the whole file while that flag is set. Retiring the refusal turns three tsc-accepted units `incorrect` (`conformance/scanner/ecmascript5/scannerUnicodeEscapeInKeyword2.ts#a.ts`, `#e.ts`): XTS prints decoded names (`in`, `default`, `class`) where tsc keeps the raw spelling (`\\u{69}n`, `def\\u0061ult`, `\\u0063lass`), one class-field-name position diverges, and `#e.ts` needs TS1451 (`'#a'` as a bare field value) which XTS does not report. The measured removal patch is `.work/tmp/escaped-keywords-removal.patch` in the primary checkout (scratch). Where: src/emit/printer.xsh `escaped_keywords` refusal; src/parser/parser.xsh `scan_word`; src/core/model.xsh.","recommendation":"Carry the raw spelling of an escaped identifier name through the model and print it verbatim; add TS1451 for a private name in expression position; then delete the `escaped_keywords` flag, the printer refusal and its scanner setter together.","ref":{"id":"XTS-24","repo":"laputa-systems/xts"},"resolution":"done","scope":["src/emit/printer.xsh","src/parser/parser.xsh","src/core/model.xsh"],"state":"closed","title":"Escaped identifiers print decoded, and TS1451 is missing","version":2}

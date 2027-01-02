@@ -34,7 +34,10 @@ export async function answer(tsc, pinned, entry, home) {
     if (result.expired || result.signal !== null || /^(panic|fatal error):/m.test(result.stderr)) record.failure ||= label + (result.expired ? ' timed out' : ' crashed');
   }
   const every = collect(checked.stdout);
-  const unchecked = Object.keys(syntactic).some((name) => every[name] !== undefined);
+  // tsc did not check a program whose root input's syntax errors reappear in the check pass. An
+  // imported asset with syntax errors (a .json file) reports them under its own name, not as a
+  // root input, so it does not mark the clean roots unchecked.
+  const unchecked = inputs.some((name) => syntactic[name] !== undefined && every[name] !== undefined);
   for (const unit of record.units) {
     if (!inputs.includes(unit.name)) continue;
     unit.syntax = syntactic[unit.name] ?? [];

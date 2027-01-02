@@ -1,0 +1,17 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-38"
+  },
+  "title": "Qualify a pinned release for Stuff adoption",
+  "priority": "P1",
+  "state": "open",
+  "problem": "The Stuff gates (`stuff-types.xsh`, `stuff-current.xsh`, `stuff-emit.xsh`, `stuff-dashboard.xsh`, `stuff-web.xsh`) run from an XTS checkout. Adoption needs a qualified pinned release: the release artifact from XTS-35/XTS-36 with its identity (tag, xsh revision and six digests, `xts --version`), the gates re-run against that artifact, and the independent type-check gate retained where the native checker is not qualified (`tsrs --noEmit` at today's Stuff builds; `xts transpile`/`bundle-library` never check types; the native checker is qualified on the Worker fixture only, 9/9 controls). Where: docs/tier1-readiness.md, dev/external, the stuff repository (three build steps: `make search-bundle`, `scripts/build_runtime.xsh`, `make ts-assets`) and its `fleet/catalog.toml` campaign pointer (currently the 2026-12-20 handoff text).",
+  "recommendation": "Tag the release from XTS-35 + XTS-36 at the current pin; run the five Stuff gates against the extracted release artifact; record the release identity and receipts in docs/tier1-readiness.md; then, with owner consent, change the three Stuff build steps to the release's `xts` while keeping each consumer's independent type check before emit, and update the stuff catalog pointer to this roadmap.",
+  "scope": [
+    "docs/tier1-readiness.md",
+    "dev/external"
+  ]
+}
