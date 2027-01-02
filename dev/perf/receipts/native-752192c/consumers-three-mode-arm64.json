@@ -1,0 +1,2766 @@
+{
+  "host_after": {
+    "hostname": "782fc2c44f1d",
+    "load_fifteen": 2.998046875,
+    "load_five": 2.92822265625,
+    "load_one": 1.38037109375,
+    "machine": "aarch64",
+    "release": "7.3.7",
+    "sysname": "Linux",
+    "uptime_seconds": 2434
+  },
+  "host_before": {
+    "hostname": "782fc2c44f1d",
+    "load_fifteen": 2.3671875,
+    "load_five": 4.13427734375,
+    "load_one": 4.7626953125,
+    "machine": "aarch64",
+    "release": "7.3.7",
+    "sysname": "Linux",
+    "uptime_seconds": 1650
+  },
+  "modes": [
+    "cold",
+    "warm",
+    "precompiled"
+  ],
+  "results": [
+    {
+      "mode": "cold",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 8966835000,
+          "differences": [
+            "inputs: baseline {\"src/xts.xsh\":\"97df952acd64bb92b31548ecb8c68c989af471aeae99613a3ed16ce07bd4a978\"}, current {\"src/xts.xsh\":\"f6cca1552834f692b40906cd8689c6d258fc5cd2d33c8670453e218a656c1d0c\"}"
+          ],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "failed",
+          "id": "xsh-frontend",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1568944128,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 8966835000,
+              "max_rss_bytes": 1568944128,
+              "receipt": null,
+              "wall_ns": 8830885337
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 58,
+          "stderr_sha256": "08110346fef9cb64b09795a851e2cf8820405a1cd92b73e6690e3ae0a7a1ee69",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 8830885337,
+          "wall_ns_median": 8830885337,
+          "wall_ns_min": 8830885337
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 12161282000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-check-project",
+          "instrumented": {
+            "alloc_bytes": 3668992,
+            "alloc_count": 13044,
+            "cpu_time_ns": 13138450580,
+            "wall_time_ns": 13119685340
+          },
+          "lib": null,
+          "max_rss_bytes": 1559695360,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 12161282000,
+              "max_rss_bytes": 1559695360,
+              "receipt": null,
+              "wall_ns": 12176528172
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 12176528172,
+          "wall_ns_median": 12176528172,
+          "wall_ns_min": 12176528172
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 7203173000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-check-multiple",
+          "instrumented": {
+            "alloc_bytes": 5159793,
+            "alloc_count": 18167,
+            "cpu_time_ns": 7103435431,
+            "wall_time_ns": 7091087670
+          },
+          "lib": null,
+          "max_rss_bytes": 1558298624,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 7203173000,
+              "max_rss_bytes": 1558298624,
+              "receipt": null,
+              "wall_ns": 7194641004
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 7194641004,
+          "wall_ns_median": 7194641004,
+          "wall_ns_min": 7194641004
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 11210749000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-bundle-check-multiple",
+          "instrumented": {
+            "alloc_bytes": 5584655,
+            "alloc_count": 19944,
+            "cpu_time_ns": 8669994844,
+            "wall_time_ns": 8633223671
+          },
+          "lib": null,
+          "max_rss_bytes": 1556684800,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 11210749000,
+              "max_rss_bytes": 1556684800,
+              "receipt": null,
+              "wall_ns": 11207527630
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 160,
+          "stdout_sha256": "8d4cd92705408e0d416797b454ca5000a19e0f84de86eaae24b2f3099bce78f1",
+          "wall_ns_max": 11207527630,
+          "wall_ns_median": 11207527630,
+          "wall_ns_min": 11207527630
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 6918845000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-project",
+          "instrumented": {
+            "alloc_bytes": 2657458,
+            "alloc_count": 9526,
+            "cpu_time_ns": 15151344692,
+            "wall_time_ns": 15178286257
+          },
+          "lib": null,
+          "max_rss_bytes": 1559347200,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 6918845000,
+              "max_rss_bytes": 1559347200,
+              "receipt": null,
+              "wall_ns": 6911332753
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 560,
+          "stdout_sha256": "6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a",
+          "wall_ns_max": 6911332753,
+          "wall_ns_median": 6911332753,
+          "wall_ns_min": 6911332753
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 6708439000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-mitt",
+          "instrumented": {
+            "alloc_bytes": 10769793,
+            "alloc_count": 31549,
+            "cpu_time_ns": 7707423054,
+            "wall_time_ns": 7679563004
+          },
+          "lib": null,
+          "max_rss_bytes": 1557598208,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 6708439000,
+              "max_rss_bytes": 1557598208,
+              "receipt": null,
+              "wall_ns": 6688973295
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 822,
+          "stdout_sha256": "c61bb6bd01fb8133989aed6b92b1abb1f58cecde193a7b862e6a5b3fb5e1d603",
+          "wall_ns_max": 6688973295,
+          "wall_ns_median": 6688973295,
+          "wall_ns_min": 6688973295
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 607,
+              "name": "src/index.js",
+              "sha256": "8ca7d7bab503178a8aa4504d32a2f153ce1c4062100b4cea8d9f114eca6ead96"
+            },
+            {
+              "bytes": 4461,
+              "name": "test/index_test.js",
+              "sha256": "eb10deeaa0a0f14688d0e9329c575b4ef53b58e4052e05e02fa20992d7f71b91"
+            },
+            {
+              "bytes": 844,
+              "name": "test/test-types-compilation.js",
+              "sha256": "09592c251db72e97e80bad0296d1ccbc3699fa992b1a244ef63129643624bcee"
+            }
+          ],
+          "cpu_ns_median": 6489227000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-transpile-mitt",
+          "instrumented": {
+            "alloc_bytes": 41268402,
+            "alloc_count": 109447,
+            "cpu_time_ns": 12468119326,
+            "wall_time_ns": 12427132047
+          },
+          "lib": null,
+          "max_rss_bytes": 1558626304,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 6489227000,
+              "max_rss_bytes": 1558626304,
+              "receipt": null,
+              "wall_ns": 6422479128
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+          "wall_ns_max": 6422479128,
+          "wall_ns_median": 6422479128,
+          "wall_ns_min": 6422479128
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 607,
+              "name": "mitt.mjs",
+              "sha256": "8ca7d7bab503178a8aa4504d32a2f153ce1c4062100b4cea8d9f114eca6ead96"
+            }
+          ],
+          "cpu_ns_median": 6987897000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-bundle-mitt",
+          "instrumented": {
+            "alloc_bytes": 10764600,
+            "alloc_count": 31360,
+            "cpu_time_ns": 8646239130,
+            "wall_time_ns": 8627124754
+          },
+          "lib": null,
+          "max_rss_bytes": 1556807680,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 6987897000,
+              "max_rss_bytes": 1556807680,
+              "receipt": null,
+              "wall_ns": 6967450295
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "wall_ns_max": 6967450295,
+          "wall_ns_median": 6967450295,
+          "wall_ns_min": 6967450295
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 6815823000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-tinyspy",
+          "instrumented": {
+            "alloc_bytes": 47857391,
+            "alloc_count": 139376,
+            "cpu_time_ns": 7679293138,
+            "wall_time_ns": 7588303462
+          },
+          "lib": null,
+          "max_rss_bytes": 1556402176,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 6815823000,
+              "max_rss_bytes": 1556402176,
+              "receipt": null,
+              "wall_ns": 6752491211
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 7486,
+          "stdout_sha256": "bf24acf7834b91c4ab24e0e0b714aeddcb2805403641c1e2793117762a1d3826",
+          "wall_ns_max": 6752491211,
+          "wall_ns_median": 6752491211,
+          "wall_ns_min": 6752491211
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 43,
+              "name": "src/constants.js",
+              "sha256": "058f32f708762303f1c8ad5f65841a72ac2a1f2019df9e4f7f5b3d4bdfab3b17"
+            },
+            {
+              "bytes": 162,
+              "name": "src/index.js",
+              "sha256": "3483ebf6a261fb6b3b42a3bc98caa5f940c907dfb955180d88eeabe1fcc18d69"
+            },
+            {
+              "bytes": 2169,
+              "name": "src/internal.js",
+              "sha256": "b7a89193556045e6303b036df774e84f903d5034b785c675a4f4264a4da5b310"
+            },
+            {
+              "bytes": 126,
+              "name": "src/restoreAll.js",
+              "sha256": "c5c064995586fd30a121a32237982850a0121d49419295669235698d26ad0b94"
+            },
+            {
+              "bytes": 156,
+              "name": "src/spy.js",
+              "sha256": "5cdf9b6655a7b653ba0e908cbca90de776aa8b5be5e301552842de2aa7479816"
+            },
+            {
+              "bytes": 2730,
+              "name": "src/spyOn.js",
+              "sha256": "2a30530a9aba4ef0a0cb9ae1808cb8a6f480bd498b98f9abd09356897be7133a"
+            },
+            {
+              "bytes": 419,
+              "name": "src/utils.js",
+              "sha256": "eb024b37fa4d6932cd1eedd2bc9a421b334f668f50423b1f9c109e358235d335"
+            },
+            {
+              "bytes": 2267,
+              "name": "test/class.test.js",
+              "sha256": "0c8385ee031ec4ddb3022e2b0b9e9a205ee08a4a7496da05d42bb328a3b87067"
+            },
+            {
+              "bytes": 14905,
+              "name": "test/index.test.js",
+              "sha256": "67ce8f1541e392e6af5c15433b613ad1d2b7c4de26ee8e71f1dd2bf23e2dab03"
+            },
+            {
+              "bytes": 170,
+              "name": "test/mod/mod.js",
+              "sha256": "62184e126ffdf8eda3b929a3cab8117d4065e9c42d92f0090c542a8c45dcf1b7"
+            },
+            {
+              "bytes": 448,
+              "name": "test/mod/mod.test.js",
+              "sha256": "561414eae8ca85a8cd41b46c8e3f476f2b3815970de3e9d3f4280be78fee5299"
+            },
+            {
+              "bytes": 71,
+              "name": "test/mod/other.js",
+              "sha256": "cd252a9eaca032596f15fea78dbc2d9bdd9d234cc95f420a15ead6fcc266b5f6"
+            }
+          ],
+          "cpu_ns_median": 14168907000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-transpile-tinyspy",
+          "instrumented": {
+            "alloc_bytes": 153154005,
+            "alloc_count": 398449,
+            "cpu_time_ns": 9721348920,
+            "wall_time_ns": 9652663338
+          },
+          "lib": null,
+          "max_rss_bytes": 1557995520,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 14168907000,
+              "max_rss_bytes": 1557995520,
+              "receipt": null,
+              "wall_ns": 14133339174
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 3,
+          "stdout_sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+          "wall_ns_max": 14133339174,
+          "wall_ns_median": 14133339174,
+          "wall_ns_min": 14133339174
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 5254,
+              "name": "tinyspy.mjs",
+              "sha256": "68e54d8f031bd95fb4c9534e30bb30f6ea4ca6a64c4a683d04e19f407795b4dd"
+            }
+          ],
+          "cpu_ns_median": 11769357000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-bundle-tinyspy",
+          "instrumented": {
+            "alloc_bytes": 52359706,
+            "alloc_count": 154241,
+            "cpu_time_ns": 10353612377,
+            "wall_time_ns": 10200666547
+          },
+          "lib": null,
+          "max_rss_bytes": 1556078592,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 11769357000,
+              "max_rss_bytes": 1556078592,
+              "receipt": null,
+              "wall_ns": 11704174964
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "wall_ns_max": 11704174964,
+          "wall_ns_median": 11704174964,
+          "wall_ns_min": 11704174964
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 7159017000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 1,
+          "gate": "ok",
+          "id": "bench-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1535303680,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 7159017000,
+              "max_rss_bytes": 1535303680,
+              "receipt": null,
+              "wall_ns": 7096368087
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 74,
+          "stdout_sha256": "fd56562f8bac7ef0bd78898e7a4992bf817c6dad59d107257403adb65ee7c716",
+          "wall_ns_max": 7096368087,
+          "wall_ns_median": 7096368087,
+          "wall_ns_min": 7096368087
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 8031432000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "bench-external-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1529507840,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 8031432000,
+              "max_rss_bytes": 1529507840,
+              "receipt": null,
+              "wall_ns": 8168563212
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 1133,
+          "stdout_sha256": "86a8b6bb6b3fda6a26498bbba9fff23ae9e2d538ad09e6606d8c7a6a778ece8b",
+          "wall_ns_max": 8168563212,
+          "wall_ns_median": 8168563212,
+          "wall_ns_min": 8168563212
+        },
+        {
+          "alloc_count_gated": false,
+          "artifacts": [
+            {
+              "bytes": 31851,
+              "name": "entry.js",
+              "sha256": "72d516e160460501a5aa36dead31a32df0fc24bd509ab7286ee701ec4700219c"
+            },
+            {
+              "bytes": 22683,
+              "name": "src/coordinator.js",
+              "sha256": "9f4347a38abf4ddbf5631b6ce2e5c6bac30d2d098642676289e72d436a29157e"
+            },
+            {
+              "bytes": 6515,
+              "name": "src/gateway.js",
+              "sha256": "a27457df85d1c8205c747241536f87d1d570e9d72e0667c3f9ad58630189cede"
+            },
+            {
+              "bytes": 10,
+              "name": "src/runtime-types.js",
+              "sha256": "2e29cd9a98755c46896f7a2d56524db2d6d96b248e36db46de14c30bf47c8d05"
+            },
+            {
+              "bytes": 4430,
+              "name": "src/s3.js",
+              "sha256": "eee0252e38866322f1d5499ef8baa6357a37c92edce524bc26c92a51d40030d4"
+            },
+            {
+              "bytes": 1990,
+              "name": "src/sigv4.js",
+              "sha256": "11af2496e742e579d57fd37fd2e51af04e5cce5bf6f4187b7387f87fed5f0827"
+            },
+            {
+              "bytes": 2461,
+              "name": "src/telemetry.js",
+              "sha256": "f35d9db0e8b3245c935aebfab85338f4331d5281efaadcbeec2c07fffbc889ff"
+            }
+          ],
+          "cpu_ns_median": 10040314000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "stuff-worker-transpile",
+          "instrumented": {
+            "alloc_bytes": 313855059,
+            "alloc_count": 823895,
+            "cpu_time_ns": 10331956043,
+            "wall_time_ns": 11297181964
+          },
+          "lib": null,
+          "max_rss_bytes": 1557733376,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 10040314000,
+              "max_rss_bytes": 1557733376,
+              "receipt": null,
+              "wall_ns": 10085695713
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+          "wall_ns_max": 10085695713,
+          "wall_ns_median": 10085695713,
+          "wall_ns_min": 10085695713
+        },
+        {
+          "alloc_count_gated": false,
+          "artifacts": [
+            {
+              "bytes": 6751,
+              "name": "app.js",
+              "sha256": "674ed42461a6a208314f5d03f10f2a4783c8388fc27417d3e053b455f1e3e74c"
+            },
+            {
+              "bytes": 38699,
+              "name": "atlas.js",
+              "sha256": "5e6404d16dd95365e32d9a39fe2543dcaf20523109027a507647f6ccf0311150"
+            },
+            {
+              "bytes": 524,
+              "name": "search.js",
+              "sha256": "425670584213cbc6c217f410f794f3d292e0d321ba91ffa2f3093f9fae4bcc9d"
+            },
+            {
+              "bytes": 17544,
+              "name": "weight.js",
+              "sha256": "96463f91702941cc0c3629a78b83b955fd1afcd52b89cd008cb8c787ecc9574d"
+            }
+          ],
+          "cpu_ns_median": 8481768000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "stuff-dashboard-transpile",
+          "instrumented": {
+            "alloc_bytes": 286855340,
+            "alloc_count": 746491,
+            "cpu_time_ns": 8323058720,
+            "wall_time_ns": 12535298339
+          },
+          "lib": null,
+          "max_rss_bytes": 1559576576,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 8481768000,
+              "max_rss_bytes": 1559576576,
+              "receipt": null,
+              "wall_ns": 11763549797
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+          "wall_ns_max": 11763549797,
+          "wall_ns_median": 11763549797,
+          "wall_ns_min": 11763549797
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 1150,
+              "name": "audio.js",
+              "sha256": "bfe902ccece54d573fea7a9f53ae7a1eb3a414c3497412999ec40f7d3a42f493"
+            },
+            {
+              "bytes": 43973,
+              "name": "client.js",
+              "sha256": "84df4d8d64578980d56ca7f50d8447c3618166dd8bac066d6d9d44002441cbd6"
+            },
+            {
+              "bytes": 442,
+              "name": "mic.js",
+              "sha256": "90c700e767ac2b753b3aeacc8656bcd3ced5cf9dac4a8eae8bf4cbcd6f76c769"
+            },
+            {
+              "bytes": 7550,
+              "name": "worker.js",
+              "sha256": "e8371c81a730dfad3eb7162d7c9d9cfe65e0f630efd765742f82e3b156f4b944"
+            }
+          ],
+          "cpu_ns_median": 30242926000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "voxl-bundles",
+          "instrumented": {
+            "alloc_bytes": 337823332,
+            "alloc_count": 936583,
+            "cpu_time_ns": 35599153444,
+            "wall_time_ns": 36254298141
+          },
+          "lib": null,
+          "max_rss_bytes": 1559482368,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 30242926000,
+              "max_rss_bytes": 1559482368,
+              "receipt": null,
+              "wall_ns": 40732073644
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 8,
+          "stdout_sha256": "a0db8280e47040bfa328b02b87c122e236c9e04571ae34dffbe91f1f8cb05bb4",
+          "wall_ns_max": 40732073644,
+          "wall_ns_median": 40732073644,
+          "wall_ns_min": 40732073644
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 27329467000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-check-project-lib",
+          "instrumented": {
+            "alloc_bytes": 4042986350,
+            "alloc_count": 12289108,
+            "cpu_time_ns": 31656704676,
+            "wall_time_ns": 32140161723
+          },
+          "lib": {
+            "digest": "b8e2ebc8f5c416dfb305821d76335c40943839cd8a17d038b68e8f90c8b8f17c",
+            "directory": "/ws/xts/.work/tmp/climb/package/lib",
+            "files": 100,
+            "key": "c80876ac48d9a8c0bb23e4c93706e7fb52a3b11880ab40dbbabe70db335262a2"
+          },
+          "max_rss_bytes": 1550618624,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 27329467000,
+              "max_rss_bytes": 1550618624,
+              "receipt": null,
+              "wall_ns": 28039209930
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 28039209930,
+          "wall_ns_median": 28039209930,
+          "wall_ns_min": 28039209930
+        }
+      ]
+    },
+    {
+      "mode": "warm",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 12558299000,
+          "differences": [
+            "inputs: baseline {\"src/xts.xsh\":\"97df952acd64bb92b31548ecb8c68c989af471aeae99613a3ed16ce07bd4a978\"}, current {\"src/xts.xsh\":\"f6cca1552834f692b40906cd8689c6d258fc5cd2d33c8670453e218a656c1d0c\"}"
+          ],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "failed",
+          "id": "xsh-frontend",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1568120832,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 0,
+            "decode_ns": 0,
+            "full_count": 0,
+            "full_ns": 0,
+            "hits": 0,
+            "last_lookup": "none",
+            "last_proof": "none",
+            "last_store": "none",
+            "lines": 0,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 0,
+            "structure_ns": 0
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 12558299000,
+              "max_rss_bytes": 1568120832,
+              "receipt": {
+                "decode_count": 0,
+                "decode_ns": 0,
+                "full_count": 0,
+                "full_ns": 0,
+                "hits": 0,
+                "last_lookup": "none",
+                "last_proof": "none",
+                "last_store": "none",
+                "lines": 0,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 0,
+                "structure_ns": 0
+              },
+              "wall_ns": 12495201422
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 58,
+          "stderr_sha256": "08110346fef9cb64b09795a851e2cf8820405a1cd92b73e6690e3ae0a7a1ee69",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 12495201422,
+          "wall_ns_median": 12495201422,
+          "wall_ns_min": 12495201422
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 605219000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-check-project",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 7295084,
+            "full_count": 1,
+            "full_ns": 508211834,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4190042
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 605219000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 7295084,
+                "full_count": 1,
+                "full_ns": 508211834,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4190042
+              },
+              "wall_ns": 609430001
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 609430001,
+          "wall_ns_median": 609430001,
+          "wall_ns_min": 609430001
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 1111118000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-check-multiple",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 33391041,
+            "full_count": 1,
+            "full_ns": 889895292,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 6572041
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 1111118000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 33391041,
+                "full_count": 1,
+                "full_ns": 889895292,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 6572041
+              },
+              "wall_ns": 1164608584
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 1164608584,
+          "wall_ns_median": 1164608584,
+          "wall_ns_min": 1164608584
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 723045000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-bundle-check-multiple",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 18624916,
+            "full_count": 1,
+            "full_ns": 558309875,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 10303959
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 723045000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 18624916,
+                "full_count": 1,
+                "full_ns": 558309875,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 10303959
+              },
+              "wall_ns": 768616709
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 160,
+          "stdout_sha256": "8d4cd92705408e0d416797b454ca5000a19e0f84de86eaae24b2f3099bce78f1",
+          "wall_ns_max": 768616709,
+          "wall_ns_median": 768616709,
+          "wall_ns_min": 768616709
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 534911000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-project",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 8780042,
+            "full_count": 1,
+            "full_ns": 442839292,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 5010208
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 534911000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 8780042,
+                "full_count": 1,
+                "full_ns": 442839292,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 5010208
+              },
+              "wall_ns": 537982208
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 560,
+          "stdout_sha256": "6f799699b6b0cda35ceab49ce22a012c3ec7229a5d878a68a0cd02ce0a19ab2a",
+          "wall_ns_max": 537982208,
+          "wall_ns_median": 537982208,
+          "wall_ns_min": 537982208
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 550824000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-mitt",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 6243417,
+            "full_count": 1,
+            "full_ns": 427409584,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4379667
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 550824000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 6243417,
+                "full_count": 1,
+                "full_ns": 427409584,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4379667
+              },
+              "wall_ns": 556231125
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 822,
+          "stdout_sha256": "c61bb6bd01fb8133989aed6b92b1abb1f58cecde193a7b862e6a5b3fb5e1d603",
+          "wall_ns_max": 556231125,
+          "wall_ns_median": 556231125,
+          "wall_ns_min": 556231125
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 607,
+              "name": "src/index.js",
+              "sha256": "8ca7d7bab503178a8aa4504d32a2f153ce1c4062100b4cea8d9f114eca6ead96"
+            },
+            {
+              "bytes": 4461,
+              "name": "test/index_test.js",
+              "sha256": "eb10deeaa0a0f14688d0e9329c575b4ef53b58e4052e05e02fa20992d7f71b91"
+            },
+            {
+              "bytes": 844,
+              "name": "test/test-types-compilation.js",
+              "sha256": "09592c251db72e97e80bad0296d1ccbc3699fa992b1a244ef63129643624bcee"
+            }
+          ],
+          "cpu_ns_median": 641624000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-transpile-mitt",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 9329792,
+            "full_count": 1,
+            "full_ns": 418845834,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4839625
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 641624000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 9329792,
+                "full_count": 1,
+                "full_ns": 418845834,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4839625
+              },
+              "wall_ns": 637648084
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2",
+          "wall_ns_max": 637648084,
+          "wall_ns_median": 637648084,
+          "wall_ns_min": 637648084
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 607,
+              "name": "mitt.mjs",
+              "sha256": "8ca7d7bab503178a8aa4504d32a2f153ce1c4062100b4cea8d9f114eca6ead96"
+            }
+          ],
+          "cpu_ns_median": 501205000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-bundle-mitt",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 8340500,
+            "full_count": 1,
+            "full_ns": 363744334,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4491542
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 501205000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 8340500,
+                "full_count": 1,
+                "full_ns": 363744334,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4491542
+              },
+              "wall_ns": 505552875
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "wall_ns_max": 505552875,
+          "wall_ns_median": 505552875,
+          "wall_ns_min": 505552875
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 605680000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-emit-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 6991416,
+            "full_count": 1,
+            "full_ns": 376996417,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4173000
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 605680000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 6991416,
+                "full_count": 1,
+                "full_ns": 376996417,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4173000
+              },
+              "wall_ns": 604134125
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 7486,
+          "stdout_sha256": "bf24acf7834b91c4ab24e0e0b714aeddcb2805403641c1e2793117762a1d3826",
+          "wall_ns_max": 604134125,
+          "wall_ns_median": 604134125,
+          "wall_ns_min": 604134125
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 43,
+              "name": "src/constants.js",
+              "sha256": "058f32f708762303f1c8ad5f65841a72ac2a1f2019df9e4f7f5b3d4bdfab3b17"
+            },
+            {
+              "bytes": 162,
+              "name": "src/index.js",
+              "sha256": "3483ebf6a261fb6b3b42a3bc98caa5f940c907dfb955180d88eeabe1fcc18d69"
+            },
+            {
+              "bytes": 2169,
+              "name": "src/internal.js",
+              "sha256": "b7a89193556045e6303b036df774e84f903d5034b785c675a4f4264a4da5b310"
+            },
+            {
+              "bytes": 126,
+              "name": "src/restoreAll.js",
+              "sha256": "c5c064995586fd30a121a32237982850a0121d49419295669235698d26ad0b94"
+            },
+            {
+              "bytes": 156,
+              "name": "src/spy.js",
+              "sha256": "5cdf9b6655a7b653ba0e908cbca90de776aa8b5be5e301552842de2aa7479816"
+            },
+            {
+              "bytes": 2730,
+              "name": "src/spyOn.js",
+              "sha256": "2a30530a9aba4ef0a0cb9ae1808cb8a6f480bd498b98f9abd09356897be7133a"
+            },
+            {
+              "bytes": 419,
+              "name": "src/utils.js",
+              "sha256": "eb024b37fa4d6932cd1eedd2bc9a421b334f668f50423b1f9c109e358235d335"
+            },
+            {
+              "bytes": 2267,
+              "name": "test/class.test.js",
+              "sha256": "0c8385ee031ec4ddb3022e2b0b9e9a205ee08a4a7496da05d42bb328a3b87067"
+            },
+            {
+              "bytes": 14905,
+              "name": "test/index.test.js",
+              "sha256": "67ce8f1541e392e6af5c15433b613ad1d2b7c4de26ee8e71f1dd2bf23e2dab03"
+            },
+            {
+              "bytes": 170,
+              "name": "test/mod/mod.js",
+              "sha256": "62184e126ffdf8eda3b929a3cab8117d4065e9c42d92f0090c542a8c45dcf1b7"
+            },
+            {
+              "bytes": 448,
+              "name": "test/mod/mod.test.js",
+              "sha256": "561414eae8ca85a8cd41b46c8e3f476f2b3815970de3e9d3f4280be78fee5299"
+            },
+            {
+              "bytes": 71,
+              "name": "test/mod/other.js",
+              "sha256": "cd252a9eaca032596f15fea78dbc2d9bdd9d234cc95f420a15ead6fcc266b5f6"
+            }
+          ],
+          "cpu_ns_median": 843054000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-transpile-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 6157333,
+            "full_count": 1,
+            "full_ns": 339618125,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4588500
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 843054000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 6157333,
+                "full_count": 1,
+                "full_ns": 339618125,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4588500
+              },
+              "wall_ns": 840485084
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 3,
+          "stdout_sha256": "a1fb50e6c86fae1679ef3351296fd6713411a08cf8dd1790a4fd05fae8688164",
+          "wall_ns_max": 840485084,
+          "wall_ns_median": 840485084,
+          "wall_ns_min": 840485084
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 5254,
+              "name": "tinyspy.mjs",
+              "sha256": "68e54d8f031bd95fb4c9534e30bb30f6ea4ca6a64c4a683d04e19f407795b4dd"
+            }
+          ],
+          "cpu_ns_median": 564615000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-bundle-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 6826167,
+            "full_count": 1,
+            "full_ns": 338595709,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4119209
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 564615000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 6826167,
+                "full_count": 1,
+                "full_ns": 338595709,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4119209
+              },
+              "wall_ns": 564392042
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+          "wall_ns_max": 564392042,
+          "wall_ns_median": 564392042,
+          "wall_ns_min": 564392042
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 520905000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 1,
+          "gate": "ok",
+          "id": "bench-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 5590541,
+            "full_count": 1,
+            "full_ns": 269709958,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 2301625
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 520905000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 5590541,
+                "full_count": 1,
+                "full_ns": 269709958,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 2301625
+              },
+              "wall_ns": 519542750
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 74,
+          "stdout_sha256": "fd56562f8bac7ef0bd78898e7a4992bf817c6dad59d107257403adb65ee7c716",
+          "wall_ns_max": 519542750,
+          "wall_ns_median": 519542750,
+          "wall_ns_min": 519542750
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 527648000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "bench-external-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 5734458,
+            "full_count": 1,
+            "full_ns": 243458125,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 2824375
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 527648000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 5734458,
+                "full_count": 1,
+                "full_ns": 243458125,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 2824375
+              },
+              "wall_ns": 524150292
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 1133,
+          "stdout_sha256": "86a8b6bb6b3fda6a26498bbba9fff23ae9e2d538ad09e6606d8c7a6a778ece8b",
+          "wall_ns_max": 524150292,
+          "wall_ns_median": 524150292,
+          "wall_ns_min": 524150292
+        },
+        {
+          "alloc_count_gated": false,
+          "artifacts": [
+            {
+              "bytes": 31851,
+              "name": "entry.js",
+              "sha256": "72d516e160460501a5aa36dead31a32df0fc24bd509ab7286ee701ec4700219c"
+            },
+            {
+              "bytes": 22683,
+              "name": "src/coordinator.js",
+              "sha256": "9f4347a38abf4ddbf5631b6ce2e5c6bac30d2d098642676289e72d436a29157e"
+            },
+            {
+              "bytes": 6515,
+              "name": "src/gateway.js",
+              "sha256": "a27457df85d1c8205c747241536f87d1d570e9d72e0667c3f9ad58630189cede"
+            },
+            {
+              "bytes": 10,
+              "name": "src/runtime-types.js",
+              "sha256": "2e29cd9a98755c46896f7a2d56524db2d6d96b248e36db46de14c30bf47c8d05"
+            },
+            {
+              "bytes": 4430,
+              "name": "src/s3.js",
+              "sha256": "eee0252e38866322f1d5499ef8baa6357a37c92edce524bc26c92a51d40030d4"
+            },
+            {
+              "bytes": 1990,
+              "name": "src/sigv4.js",
+              "sha256": "11af2496e742e579d57fd37fd2e51af04e5cce5bf6f4187b7387f87fed5f0827"
+            },
+            {
+              "bytes": 2461,
+              "name": "src/telemetry.js",
+              "sha256": "f35d9db0e8b3245c935aebfab85338f4331d5281efaadcbeec2c07fffbc889ff"
+            }
+          ],
+          "cpu_ns_median": 1807579000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "stuff-worker-transpile",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 8347709,
+            "full_count": 1,
+            "full_ns": 425872417,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4469041
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 1807579000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 8347709,
+                "full_count": 1,
+                "full_ns": 425872417,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4469041
+              },
+              "wall_ns": 1799382293
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+          "wall_ns_max": 1799382293,
+          "wall_ns_median": 1799382293,
+          "wall_ns_min": 1799382293
+        },
+        {
+          "alloc_count_gated": false,
+          "artifacts": [
+            {
+              "bytes": 6751,
+              "name": "app.js",
+              "sha256": "674ed42461a6a208314f5d03f10f2a4783c8388fc27417d3e053b455f1e3e74c"
+            },
+            {
+              "bytes": 38699,
+              "name": "atlas.js",
+              "sha256": "5e6404d16dd95365e32d9a39fe2543dcaf20523109027a507647f6ccf0311150"
+            },
+            {
+              "bytes": 524,
+              "name": "search.js",
+              "sha256": "425670584213cbc6c217f410f794f3d292e0d321ba91ffa2f3093f9fae4bcc9d"
+            },
+            {
+              "bytes": 17544,
+              "name": "weight.js",
+              "sha256": "96463f91702941cc0c3629a78b83b955fd1afcd52b89cd008cb8c787ecc9574d"
+            }
+          ],
+          "cpu_ns_median": 1341525000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "stuff-dashboard-transpile",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 7705583,
+            "full_count": 1,
+            "full_ns": 368672375,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 4192958
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 1341525000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 7705583,
+                "full_count": 1,
+                "full_ns": 368672375,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 4192958
+              },
+              "wall_ns": 1336842417
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 2,
+          "stdout_sha256": "7de1555df0c2700329e815b93b32c571c3ea54dc967b89e81ab73b9972b72d1d",
+          "wall_ns_max": 1336842417,
+          "wall_ns_median": 1336842417,
+          "wall_ns_min": 1336842417
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [
+            {
+              "bytes": 1150,
+              "name": "audio.js",
+              "sha256": "bfe902ccece54d573fea7a9f53ae7a1eb3a414c3497412999ec40f7d3a42f493"
+            },
+            {
+              "bytes": 43973,
+              "name": "client.js",
+              "sha256": "84df4d8d64578980d56ca7f50d8447c3618166dd8bac066d6d9d44002441cbd6"
+            },
+            {
+              "bytes": 442,
+              "name": "mic.js",
+              "sha256": "90c700e767ac2b753b3aeacc8656bcd3ced5cf9dac4a8eae8bf4cbcd6f76c769"
+            },
+            {
+              "bytes": 7550,
+              "name": "worker.js",
+              "sha256": "e8371c81a730dfad3eb7162d7c9d9cfe65e0f630efd765742f82e3b156f4b944"
+            }
+          ],
+          "cpu_ns_median": 1433516000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "voxl-bundles",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 4,
+            "decode_ns": 40788458,
+            "full_count": 0,
+            "full_ns": 0,
+            "hits": 4,
+            "last_lookup": "hit",
+            "last_proof": "trusted",
+            "last_store": "none",
+            "lines": 4,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 4,
+            "proof_ns": 15687625,
+            "rejected": 0,
+            "structure_count": 4,
+            "structure_ns": 22391751
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 1433516000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 4,
+                "decode_ns": 40788458,
+                "full_count": 0,
+                "full_ns": 0,
+                "hits": 4,
+                "last_lookup": "hit",
+                "last_proof": "trusted",
+                "last_store": "none",
+                "lines": 4,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 4,
+                "proof_ns": 15687625,
+                "rejected": 0,
+                "structure_count": 4,
+                "structure_ns": 22391751
+              },
+              "wall_ns": 1445478252
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 8,
+          "stdout_sha256": "a0db8280e47040bfa328b02b87c122e236c9e04571ae34dffbe91f1f8cb05bb4",
+          "wall_ns_max": 1445478252,
+          "wall_ns_median": 1445478252,
+          "wall_ns_min": 1445478252
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 410292000,
+          "differences": [],
+          "env_cache": {
+            "artifact": "/ws/xts/.work/tmp/perf/env-cache/xts-check-project-lib/stdlib-env-c80876ac48d9a8c0bb23e4c93706e7fb52a3b11880ab40dbbabe70db335262a2.json",
+            "bytes": 274263,
+            "directory": "/ws/xts/.work/tmp/perf/env-cache/xts-check-project-lib",
+            "sha256": "eefc1d4ef96b8ba84aa0212d8521b536d4a26aa0e214b3313f94d45306f99336",
+            "types": 2053,
+            "values": 1013,
+            "warm_hit": true
+          },
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xts-check-project-lib",
+          "instrumented": null,
+          "lib": {
+            "digest": "b8e2ebc8f5c416dfb305821d76335c40943839cd8a17d038b68e8f90c8b8f17c",
+            "directory": "/ws/xts/.work/tmp/climb/package/lib",
+            "files": 100,
+            "key": "c80876ac48d9a8c0bb23e4c93706e7fb52a3b11880ab40dbbabe70db335262a2"
+          },
+          "max_rss_bytes": 1523253248,
+          "mode": "warm",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": {
+            "decode_count": 1,
+            "decode_ns": 6898875,
+            "full_count": 1,
+            "full_ns": 304450501,
+            "hits": 1,
+            "last_lookup": "hit",
+            "last_proof": "promoted",
+            "last_store": "none",
+            "lines": 1,
+            "misses": 0,
+            "other": 0,
+            "proof_count": 0,
+            "proof_ns": 0,
+            "rejected": 0,
+            "structure_count": 1,
+            "structure_ns": 3906875
+          },
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 410292000,
+              "max_rss_bytes": 1523253248,
+              "receipt": {
+                "decode_count": 1,
+                "decode_ns": 6898875,
+                "full_count": 1,
+                "full_ns": 304450501,
+                "hits": 1,
+                "last_lookup": "hit",
+                "last_proof": "promoted",
+                "last_store": "none",
+                "lines": 1,
+                "misses": 0,
+                "other": 0,
+                "proof_count": 0,
+                "proof_ns": 0,
+                "rejected": 0,
+                "structure_count": 1,
+                "structure_ns": 3906875
+              },
+              "wall_ns": 415510084
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 415510084,
+          "wall_ns_median": 415510084,
+          "wall_ns_min": 415510084
+        }
+      ]
+    },
+    {
+      "mode": "precompiled",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xsh-frontend",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-check-project",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-check-multiple",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-bundle-check-multiple",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-emit-project",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-emit-mitt",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-transpile-mitt",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-bundle-mitt",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-emit-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-transpile-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-bundle-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "bench-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "bench-external-tinyspy",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "stuff-worker-transpile",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "stuff-dashboard-transpile",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "voxl-bundles",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        },
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 0,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "unavailable",
+          "id": "xts-check-project-lib",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 0,
+          "mode": "precompiled",
+          "native_evidence": null,
+          "precompiled": {
+            "available": false,
+            "reason": "no explicit verified native-kit plan supplied"
+          },
+          "reason": "",
+          "receipt": null,
+          "rounds": 0,
+          "samples": [],
+          "skipped": false,
+          "stderr_bytes": 0,
+          "stderr_sha256": "",
+          "stdout_bytes": 0,
+          "stdout_sha256": "",
+          "wall_ns_max": 0,
+          "wall_ns_median": 0,
+          "wall_ns_min": 0
+        }
+      ]
+    }
+  ],
+  "warmup": 1
+}
