@@ -246,6 +246,60 @@ assert uninit.len() == 3 and uninit[2] == "exports.b = exports.a = void 0;"
 let meta = emitted("a.cts", "export const u = import.meta.url;\n").split("\n")
 assert meta.len() == 4 and meta[2] == "exports.u = void 0;" and meta[3] == "exports.u = import.meta.url;"
 
+let import_default = emitted("a.cts", "import d from \"./m\";\nexport { d };\n").split("\n")
+assert import_default.len() == 6 and import_default[0] == strict
+assert import_default[1].starts_with("var __importDefault = ") and import_default[2] == esmodule
+assert import_default[3] == "exports.d = void 0;" and import_default[4] == "const m_1 = __importDefault(require(\"./m\"));"
+assert import_default[5] == "exports.d = m_1.default;"
+
+let import_named = emitted("a.cts", "import { a } from \"./m\";\nexport { a };\n").split("\n")
+assert import_named.len() == 5 and import_named[2] == "exports.a = void 0;"
+assert import_named[3] == "const m_1 = require(\"./m\");"
+assert import_named[4] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let import_alias = emitted("a.cts", "import { a as b } from \"./m\";\nexport { b as c };\n").split("\n")
+assert import_alias.len() == 5 and import_alias[2] == "exports.c = void 0;"
+assert import_alias[4] == "Object.defineProperty(exports, \"c\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let ns_export = emitted("a.cts", "import * as ns from \"./m\";\nexport { ns };\n").split("\n")
+assert ns_export.len() == 8 and ns_export[3].starts_with("var __importStar = ")
+assert ns_export[4] == esmodule and ns_export[5] == "exports.ns = void 0;"
+assert ns_export[6] == "const ns = __importStar(require(\"./m\"));" and ns_export[7] == "exports.ns = ns;"
+
+let ns_alias = emitted("a.cts", "import * as ns from \"./m\";\nexport { ns as n };\n").split("\n")
+assert ns_alias.len() == 8 and ns_alias[5] == "exports.n = void 0;" and ns_alias[7] == "exports.n = ns;"
+
+let both_export = emitted("a.cts", "import d, * as ns from \"./m\";\nd();\nns.a();\nexport { ns, d };\n").split("\n")
+assert both_export.len() == 11 and both_export[4] == esmodule and both_export[5] == "exports.d = exports.ns = void 0;"
+assert both_export[6] == "const m_1 = __importStar(require(\"./m\")), ns = m_1;"
+assert both_export[7] == "exports.d = m_1.default;" and both_export[8] == "exports.ns = ns;"
+assert both_export[9] == "(0, m_1.default)();" and both_export[10] == "ns.a();"
+
+let mixed_exports = emitted("a.cts", "import d, { a } from \"./m\";\nexport { a, d };\n").split("\n")
+assert mixed_exports.len() == 9 and mixed_exports[4] == esmodule and mixed_exports[5] == "exports.d = exports.a = void 0;"
+assert mixed_exports[6] == "const m_1 = __importStar(require(\"./m\"));"
+assert mixed_exports[7] == "exports.d = m_1.default;"
+assert mixed_exports[8] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
+let named_default_export = emitted("a.cts", "import { default as d } from \"./m\";\nexport { d };\n").split("\n")
+assert named_default_export.len() == 6 and named_default_export[1].starts_with("var __importDefault = ")
+assert named_default_export[3] == "exports.d = void 0;" and named_default_export[4] == "const m_1 = __importDefault(require(\"./m\"));"
+assert named_default_export[5] == "Object.defineProperty(exports, \"d\", { enumerable: true, get: function () { return m_1.default; } });"
+
+let imported_use = emitted("a.cts", "import { a } from \"./m\";\na();\nexport { a };\n").split("\n")
+assert imported_use.len() == 6 and imported_use[2] == "exports.a = void 0;"
+assert imported_use[3] == "const m_1 = require(\"./m\");"
+assert imported_use[4] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+assert imported_use[5] == "(0, m_1.a)();"
+
+let import_as_default = emitted("a.cts", "import d from \"./m\";\nexport { d as default };\n").split("\n")
+assert import_as_default.len() == 6 and import_as_default[3] == "exports.default = void 0;"
+assert import_as_default[5] == "exports.default = m_1.default;"
+
+let export_first = emitted("a.cts", "export { a };\nimport { a } from \"./m\";\n").split("\n")
+assert export_first.len() == 5 and export_first[2] == "exports.a = void 0;"
+assert export_first[4] == "Object.defineProperty(exports, \"a\", { enumerable: true, get: function () { return m_1.a; } });"
+
 let checks = parsed("a.cts", "import foo = require(\"./other.cjs\");\nexport = foo;\n").checks
 assert checks.len() == 1 and checks[0].code == "TS1202" and checks[0].span.start == 0
 assert parsed("a.cts", "export = foo;\n").checks.is_empty()

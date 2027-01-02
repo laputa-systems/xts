@@ -43,7 +43,7 @@ export pure transpile(files: Map[Str], names: List[Str], scripts = false, rewrit
     return unsupported(named[name].source.id, "A module is not a script") when scripts and printer.has_module_syntax(named[name])
     return unsupported(named[name].source.id, "A script is a module under moduleDetection force") when scripts and forced
   }
-  emitted(exports.Project(sources: named), names, rewrite)
+  emitted(exports.Project(sources: named, whole: true), names, rewrite)
 }
 
 pure emitted(project: exports.Project, names: List[Str], rewrite: Bool) -> Outcome {
