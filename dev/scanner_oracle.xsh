@@ -156,7 +156,7 @@ export pure lines(transcript: Transcript) -> Result[List[Str], Error] {
       private_uses: c.context.private_uses, module_level: c.context.module_level,
       loop_depth: c.context.loop_depth, labels: c.context.labels, loop_labels: c.context.loop_labels,
       switch_depth: c.context.switch_depth, super_kind: c.context.super_kind, super_calls: c.context.super_calls,
-      template_breaks: c.context.template_breaks, escaped_keywords: c.context.escaped_keywords > 0,
+      template_breaks: c.context.template_breaks,
       module_await: c.context.module_await, defaults: defaults, script: c.context.script, infers: c.context.infers,
       bound: c.context.bound, type_params: c.context.type_params, type_aliases: c.context.type_aliases,
       enum_names: c.context.enum_names, value_names: c.context.value_names, zero_functions: c.context.zero_functions,

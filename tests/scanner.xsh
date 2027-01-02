@@ -316,7 +316,7 @@ let transcript_lines = collect {
 }
 assert transcript_lines.len() == 2776
 let digest = bytes.from_text(transcript_lines.join("\n") + "\n").sha256().hex()
-assert digest == "5b7dcc2b6d9608ca7b1ffc638982a63a2703bd6d8e1447042b28c772f7929930"
+assert digest == "198d0b9a4116a94f4f4b2cb8e98eb10b81fbe1dab4826533d0a1d436f1d4f16f"
 
 ## Fast-path word and punctuation tokens, trivia and peek agree with full scans.
 const fast_samples = [

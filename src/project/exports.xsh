@@ -551,7 +551,7 @@ export pure statement_meaning(project: Project, file: model.Parsed, stmt: model.
   if let .ArrowLet(arrow) = kind { return if arrow.exported and stmt.name == name { .Value } else { .Absent } }
   if let .ExportDefault(value) = kind {
     return .Absent unless name == "default"
-    if let .ReadName(local) = value { return local_meaning(project, file, local, depth + 1) }
+    if let .ReadName(local_raw) = value { let local = model.plain_name(local_raw); return local_meaning(project, file, local, depth + 1) }
     return .Value
   }
   if let .AmbientVariable(_, exported, _) = kind { return if exported and stmt.name == name { .Value } else { .Absent } }
@@ -1002,7 +1002,7 @@ pure exported_scope(project: Project, module: Str, name: Str, depth: Int) -> low
       let original = if stmt.value != "" { stmt.value } else { name }
       return lowering.aliased(none, exported_scope(project, resolved(project, module, stmt.specifier), original, depth + 1), original, name)
     } else if let .ExportDefault(.ReadName(local)) = stmt.kind {
-      return local_scope(project, file, local, name, depth) when name == "default"
+      return local_scope(project, file, model.plain_name(local), name, depth) when name == "default"
     } else if stmt.name == name and (stmt.kind is .ExportInteger(_) or stmt.kind is .ExportString(_)) {
       return local_scope(project, file, name, name, depth)
     }
@@ -1873,7 +1873,8 @@ pure taint_statement_origin(project: Project, files: Map[Str], unit: Str, file: 
   }
   if let .ExportDefault(expression) = kind {
     return .Missing unless name == "default"
-    if let .ReadName(local) = expression {
+    if let .ReadName(local_raw) = expression {
+      let local = model.plain_name(local_raw)
       return taint_local(project, files, unit, file, stmts, local, depth + 1)
     }
     return .Plain
@@ -1976,7 +1977,8 @@ pure exported_constants(file: model.Parsed) -> Map[model.Folded] {
       } else if let .Declaration(.Const, declarators) = inner {
         for declarator in declarators {
           if declarator.annotation == null {
-            if let .NamePattern(name) = declarator.target {
+            if let .NamePattern(name_raw) = declarator.target {
+              let name = model.plain_name(name_raw)
               if let initializer = declarator.initializer {
                 let folded = parser.literal_folded(initializer, values)
                 if constants.valued(folded) { values[name] = folded }
