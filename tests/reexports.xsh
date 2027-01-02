@@ -136,6 +136,8 @@ for row in [
   Case({"main.ts": "import { a } from \"./x.ts\";\nexport function f() { return a; }", "x.ts": "export const a = 1;"}, "import { a } from \"./x.ts\";\nexport function f() { return a; }"),
   Case({"main.ts": "import a from \"./x.ts\";\nimport * as b from \"./y.ts\";\nexport {};", "x.ts": "export default 1;", "y.ts": "export const y = 1;"}, "export {};"),
   Case({"main.ts": "import \"./x.ts\";\nimport { a } from \"./x.ts\";", "x.ts": "export const a = 1;"}, "import \"./x.ts\";"),
+  Case({"main.ts": "export { T } from \"pkg\";"}, "export { T } from \"pkg\";"),
+  Case({"main.ts": "import data from \"./data.json\";\nexport { data };", "data.json": "{\"a\": 1}\n"}, "import data from \"./data.json\";\nexport { data };"),
 ] {
   let result = program.compile(row.files, .Emit)
   assert result.diagnostics.is_empty(), row.files["main.ts"]
@@ -167,10 +169,16 @@ for row in [
   assert result.artifacts[0].output.code == row.code, row.files["main.ts"]
 }
 
-## A re-export from a module that is missing, is a declaration file or is an index XTS does not match fails closed.
-for files in unresolved {
-  let result = program.compile(files, .Emit)
-  assert result.artifacts.is_empty() and result.diagnostics[0].category == .Unsupported, files["main.ts"]
+## A re-export from a module the compile does not resolve keeps its names, as tsc emits an unresolved module, while a declaration sibling the project holds decides the name.
+for row in [
+  Case(unresolved[0], "export { T } from \"./m.ts\";"),
+  Case(unresolved[1], "export { T } from \"./nowhere.ts\";"),
+  Case(unresolved[2], "export {};"),
+  Case(unresolved[3], "export { Opt } from \"./Gone.ts\";\nexport const k = 1;"),
+] {
+  let result = program.compile(row.files, .Emit)
+  assert result.diagnostics.is_empty(), row.files["main.ts"]
+  assert result.artifacts[0].output.code == row.code, row.files["main.ts"]
 }
 
 pure whole_project(files: Map[Str], esm_packages: List[Str] = [], manifests: Map[Str] = {}) -> exports.Project {
@@ -199,6 +207,13 @@ for row in [
   Whole({"main.ts": "import { X } from \"./m.ts\";\nexport { X };", "m.ts": "export interface X {}"}, "export {};"),
   Whole({"main.ts": "import { X } from \"./m.ts\";\nexport { X };", "m.ts": "export const y = 1;"}, "import { X } from \"./m.ts\";\nexport { X };"),
   Whole({"main.ts": "import { E } from \"pkg\";\nexport { E };", "node_modules/pkg/index.d.ts": "export declare const enum E { A }"}, "export {};"),
+  Whole({"main.ts": "export { T } from \"./m.ts\";", "m.d.ts": "export interface T {}"}, "export {};"),
+  Whole({"main.ts": "export { T } from \"./m.ts\";", "m.d.ts": "export declare const T: number;"}, "export { T } from \"./m.ts\";"),
+  Whole({"main.ts": "export { T } from \"./m.tsx\";", "m.ts": "export interface T {}"}, "export {};"),
+  Whole({"main.ts": "export { T } from \"./m.jsx\";", "m.d.ts": "export interface T {}"}, "export {};"),
+  Whole({"main.ts": "export { T } from \"./m.mts\";", "m.d.mts": "export interface T {}"}, "export {};"),
+  Whole({"main.ts": "export { T } from \"./m.cts\";", "m.d.cts": "export interface T {}"}, "export {};"),
+  Whole({"main.ts": "export { T } from \"./m\";", "m.d.mts": "export interface T {}"}, "export { T } from \"./m.js\";"),
 ] {
   let printed = whole_emit(row.files)
   assert printed == row.code, row.files["main.ts"]
