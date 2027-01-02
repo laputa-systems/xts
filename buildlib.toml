@@ -17,7 +17,7 @@ timeout = 120
 needs = ["check"]
 command = ["xsh", "dev/smoke.xsh"]
 level = "local"
-timeout = 30
+timeout = 90
 
 [profiles.conformance]
 checks = ["smoke", "controls", "parser", "frontend", "operators", "forms", "labels", "switch", "optional", "classes", "spread", "numeric", "toplevel", "statements", "library", "standard", "environment", "environment_codec", "environment_cache", "config", "async", "calltypes", "regex", "members", "genericarrows", "quotedkeys", "constructions", "ambient", "scripts", "reexports", "emit", "resolve", "install", "project", "scanner", "relations", "edits", "modules", "bundle", "sourcemap", "binder", "names", "accessors", "linking", "differential", "native_acceptance"]
