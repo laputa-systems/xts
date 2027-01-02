@@ -35,7 +35,7 @@
 
 **Unit 42 — precompiled-warm profiling on R and parser lookahead guards.** Profiled the precompiled warm binary on threadripper with `perf` (cpu-clock) and the embedded phase receipts for `xts-emit-project` and `voxl-bundles` (section below, "Where the precompiled warm run spends its time on R"). `xts-emit-project`'s 82 ms is ~86% XSH startup verification (decode 40.5–41.9 ms, structure 8.0–8.7 ms, proof 5.0–5.3 ms, blake3 7.6%); only ~14% is the script. `voxl-bundles` is ~33% XSH verification (397 ms) and ~33% the interpreted-execution engine (404 ms; `lowered_value_fits` 126 ms), plus sema/syntax/symbol 134 ms and allocator/drop 81 ms; the compiled functions are leaves worth 3.8 ms/row. First slice from that read: `src/parser/parser.xsh` `expression()` guarded seven lookahead probes (`await_follows`, `async_function_follows`, `async_arrow_follows`, `generic_arrow_follows`, `yield_follows`, `operator_text("<")`) with the token condition each predicate tests first, so the probe runs only when it can succeed. Before/after on the same host (threadripper, interleaved A/B, load 2.7–4.7; 30+16 project runs, 6+8 voxl rows; baseline binary `c5dd3793…` vs branch binary): `voxl-bundles` 1,211.3 → 1,152.6 ms (0.9515) and 1,206.7 → 1,157.8 ms (0.9595), −4.9% / −4.1%; `xts-emit-project` neutral (1.0035 / 1.0101); stdout and artifacts byte-identical. Full-mode gate at the branch (`--modes cold,warm,precompiled`, 1 round + 1 warmup, pinned image, R plan): all seven rows `cold=ok warm=ok precompiled=ok`, `differences: []`. Held-out differential seeds 20–26 unchanged against the established counts (799, 793, 800, 796, 799, 800, 800 of 800).
 **Unit 43 — pin xsh `8303f25fb` (XSH-739 hit-prep/decode, XSH-756, XSH-752 residual).** Pin bump `72cf45b24` → `8303f25fb8bbb90a7e740ec895511c4a959f67ad`, six pins verified three ways (downloaded bytes == sidecar == GitHub API digest; sizes match), `dev/acquire --offline` ok, `[buildlib]` unchanged. The full-mode native gate ran at XTS_REV `cfde06d2` with the kit built at `8303f25fb` (archive `4a210fcb…`, 111,386,856 B; manifest `04e64adf…`; envelope `f44d12bd…`; translator `7fcc8a7f…`; buildlib `e0bbbd71e`) on threadripper in the pinned test image: **21/21 cells `cold=ok warm=ok precompiled=ok`, `differences: []`** (3 rounds + 1 warmup per row, fresh install per row, host load 19–49 recorded per row; receipts under `dev/perf/receipts/native-r8303f/`). Arm64 campaign (ctrs container `r61`, ubuntu:26.04 aarch64, pinned `8303f25fb` pair): parser steady tinyspy-test **174,533 allocs/pass (479‰), 158.2 ms/pass** (v2: 260.1; macOS 510 at load 35–45 vs 317 at 12–17); warm equivalent-work rows all down — emit-project 123 → **60 ms**, emit-tinyspy 257 → 203, transpile-tinyspy 475 → 366, stuff-dashboard 862 → 719, stuff-worker 1,138 → 898, voxl 1,230 → **946**; `xts-transpile-mitt` 185 ms now meets its 200 ms rung. Consumer three-mode (arm64) **warm 17/17 and cold 17/17 `gate=ok`** — no baseline refresh needed (macOS drift check also 17/17). Sentry gates at `b47ab13e`: `climb guard` 0, `xsht check` 0, locked `climb check` 0 (lint 0 findings / 1 note, all local tests), locked `climb score --update` 0 (controls 31, gained 0, lost 0, baseline unchanged), harnesses mitt/tinyspy/stuff (9/9)/voxl (18/18) qualified, seed-20 30/30. Ladder v3 below.
-**Next step.** Units 43–54 landed on main (`ae35505b`): pin `8303f25fb` (ladder v3), M3 `9dd90cb1` (ladder v4), `07c42cdad` (ladder v5) and `41cbb6462` (ladder v6 below: 21/21 full-mode gate ok at the 41cbb6462 kit at host load 4.8–10.9, parser steady counters flat, XTS slices 48–53 cutting warm exec allocations 4.6–9.9% and cold-baseline allocations 4.9–20.2%). The native hot-path campaign continues: the open ticket lanes (XTS-34, XTS-17/18/20/23/24/25/26/28/29/30/31, XTS-7) run on the pin; the XSH asks from the slice reports (short-`List` copy on `in`/`len`/`is_empty`, `collect` and `+`-chain costs against the lint rules, `Result` boxing) are with the XSH captain.
+**Next step.** Units 55–57 landed on main (`74b96bee`): pin `41cbb6462` (ladder v6), XTS-25 `xts --version`, XTS-30 closed. This unit pins `752192c27` (ladder v7 below: 21/21 full-mode gate ok at the 752192c27 kit, parser steady counters flat, the `xsh-frontend` consumers baseline row refreshed for the XTS-25 CLI change). The ticket lanes (XTS-34, XTS-17, XTS-29, XTS-31, XTS-24, XTS-20, XTS-7) merge on the pin; the next XSH pin (`1e835809b` once its Darwin assets land) carries #1961/#1965/#1958/#1968; the XSH asks from the slice reports remain with the XSH captain.
 
 **Hosts and tooling.** sentry is the only macOS host (m1-max retired, its XTS checkout removed); threadripper is the x86_64 Linux host for the container campaigns (pinned test image, forge and crabc staged under `~/native-trial-28e065`). Integrate a branch with `.work/bin/integrate <branch> <worktree>` (foreground, timeout 1800); harnesses run as `xsh dev/external/<name>-types.xsh -- ABS_TSC`; locked gates are `dev/corpus/climb check` and `climb score --update`; scratch lives in `.work/tmp/<lane>/`; the commit hook admits only feat|fix|perf|refactor|docs|test|build|ci|chore|revert.
 
@@ -268,6 +268,59 @@ Warm 17/17 `gate=ok` (receipts hit; voxl trusted 4/4). Cold 11/17 ok: the 6 fail
 3. One-element `[Span]` list 3.0 allocs / 160 B → single allocation.
 4. `spread` 2.0 allocs / 4,752 B per iteration (107-field record copy) → shared copy-on-write body or in-place update when uniquely owned.
 5. Warm wall beyond parser: XTS printer / names / exports / linking and `locations.locate` (exec-only still 12–475 ms per row in warm runs; voxl ~1.2 s).
+
+### Milestone 2 ladder v7 — XSH pin 752192c27 (checker nested record mismatch labels, f5272d9c9; tickets XSH-730/XSH-742 closed), Linux arm64 · 2027-01-02
+
+Pin bump `41cbb6462` → `752192c2733f0380790147aa02eeaa6665a4dbb3` — the newest complete 19-asset XSH release (14 Linux assets 05:24:18Z, Darwin added 08:14Z): `f5272d9c9` fix(check): distinguish nested record mismatch labels with `tests/sema.rs` rows, tickets XSH-730 and XSH-742 closed. Tree delta `41cbb6462..752192c27`: `src/sema/check/types.rs` +144 / `tests/sema.rs` +19 and two ticket JSONs — no producer or emit change.
+
+**XSH producer acceptance** (`dev/perf/xsh-parser-bench.xsh`, before `41cbb6462` → after `752192c27`; arm64 r65, macOS in parentheses; the macOS bench and the r65 walls ran at high host load — the allocation counters are deterministic):
+
+| parse row | steady allocs/pass 41c → 752 (macOS) | ratio_permille | steady bytes | steady exec ms/pass 41c → 752 (macOS) |
+| --- | ---: | ---: | ---: | ---: |
+| tinyspy-test | 160,316 → 160,019 (macOS 161,178 → 160,273) | 440 → 439 (442 → 440) | 69.16 → 69.13 MB (macOS 69.34 → 69.16 MB) | 251.4 → 320.3 (macOS 236.7 → 418.4 at load ~50) |
+| tinyspy-spyon | 53,186 → 53,186 (macOS 53,258 → 53,258) | – | 19.46 → 19.46 MB (macOS 19.47 MB) | 76.8 → 118.3 (macOS 63.4 → 126.3 at load ~50) |
+| mitt-index | 19,510 → 19,510 (macOS 19,551 → 19,551) | – | 7.11 → 7.11 MB (macOS 7.11 MB) | 29.7 → 33.1 (macOS 22.1 → 40.6 at load ~50) |
+
+Per-record construction unchanged at the #1819 targets: `span` 1.0/96 B; `payload` 1.0/160; `statement` 2.0/672; `list` 3.0/160; `fieldwrite` 0/0; `spread` 2.0/4,752; `map_assign` 21/10,576; `map_rebuild` 29.0/12,256 arm64 / 30.0/12,320 macOS (x10 allocs/bytes per iteration).
+
+Warm whole-row wall of the parser bench (arm64 r65, one warmup + 3 rounds, warm prepared-cache hit; 41c → 752): xts-emit-tinyspy 198 → 286 ms, xts-emit-mitt 88 → 134, xts-transpile-tinyspy 471 → 604, xts-transpile-mitt 168 → 186, voxl-bundles 1,284 → 1,450. r65 ran while the host was busy with gate lanes, so these walls are load-inflated, not pin-attributable.
+
+**Equivalent-work Bun 1.5.0 vs XTS** (`xsh-bun-equivalent.xsh --only warm --rounds 3`; arm64 r65, 41c → 752; warm exec allocs/bytes are the deterministic signal, walls are load-inflated):
+
+| row | XTS warm ms | warm exec allocs / bytes | Bun ms | target ms | met |
+| --- | ---: | ---: | ---: | ---: | --- |
+| xts-emit-project | 54 → 97 | 9,528 / 2.7 MB | 3 | 50 | no |
+| xts-emit-mitt | 83 → 153 | 31,539 / 10.8 MB | 3 | 50 | no |
+| xts-transpile-mitt | 165 → 343 | 109,721 / 41.3 MB | 2 | 200 | no |
+| xts-bundle-mitt | 109 → 109 | 31,356 / 10.8 MB | 21 | 200 | **yes** |
+| xts-emit-tinyspy | 189 → 343 | 139,312 / 47.9 MB | 2 | 100 | no |
+| xts-transpile-tinyspy | 443 → 601 | 398,671 / 153.3 MB | 3 | – | – |
+| xts-bundle-tinyspy | 238 → 248 | 154,237 / 52.4 MB | 6 | – | – |
+| stuff-dashboard-transpile | 817 → 996 | 747,294 / 287.2 MB | 6 | – | – |
+| stuff-worker-transpile | 926 → 1,364 | 823,585 / 314.1 MB | 3 | – | – |
+| voxl-bundles | 1,235 → 2,802 | 935,037 / 337.5 MB | 98 | 500 | no |
+
+The deterministic allocation and byte counters are unchanged from v6 (within ±0.2% per row): the pin moved no XTS emit work. Walls are load-inflated (the r65 host ran gate lanes; e.g. xts-transpile-mitt 165 → 343 ms, voxl-bundles 1,235 → 2,802 ms at load up to 4.8).
+
+**XTS consumer three-mode** (`consumers.xsh --modes cold,warm,precompiled --rounds 1 --warmup 1`, arm64 r65, 752192c27 pair): the `fd6e7bac` run used the pre-refresh baseline row — cold 16/17, warm 16/17 `gate=ok`, `xsh-frontend` failed both on the `inputs.src/xts.xsh` digest alone (the XTS-25 `--version` CLI change); after the baseline row refresh (`5927286f`, digest-only), the `xsh-frontend` cold rerun is `gate=ok`; `precompiled` unavailable for all 17 on aarch64.
+
+**Sentry gates at `fd6e7bac` (752192c27 pair):** `dev/corpus/climb guard e0e48f54` rc 0; harnesses mitt, tinyspy, stuff (9/9), voxl (18/18) rc 0 `verdict: qualified`; held-out differential seeds 20–26: 30/30 match each, mismatch 0; cold drift 17/17 `gate=ok` against the refreshed `xsh-frontend` baseline row; warm smoke `xts-emit-mitt`: `gate: ok`. The `xsh-frontend` baseline row refresh is this unit's only XTS-tree change besides the pin.
+
+**Full-mode native gate at the 752192c27 kit** (threadripper, pinned test image, `consumers.xsh --modes cold,warm,precompiled --workload <row> --native-kit-plan plan.json --rounds 3 --warmup 1`, fresh install per row, XTS_REV `fd6e7bac`, rows 08:27:43–08:55:40Z at host load 12.6–75.8):
+
+| row | cold | warm | precompiled | gate |
+| --- | ---: | ---: | ---: | --- |
+| `xts-emit-project` | 6,483.3 / 6,468.1 | 67.5 / 66.7 | 57.6 / 57.0 | ok/ok/ok |
+| `xts-emit-tinyspy` | 5,947.1 / 5,931.1 | 213.4 / 213.8 | 143.8 / 141.6 | ok/ok/ok |
+| `xts-transpile-tinyspy` | 5,659.0 / 5,578.9 | 504.2 / 503.1 | 343.5 / 342.1 | ok/ok/ok |
+| `xts-bundle-tinyspy` | 5,305.2 / 5,326.8 | 246.5 / 244.0 | 276.1 / 265.0 | ok/ok/ok |
+| `stuff-worker-transpile` | 14,284.0 / 13,051.8 | 1,229.1 / 1,224.7 | 664.3 / 662.1 | ok/ok/ok |
+| `stuff-dashboard-transpile` | 7,525.3 / 7,271.8 | 2,277.4 / 1,824.3 | 1,856.1 / 1,288.3 | ok/ok/ok |
+| `voxl-bundles` | 24,455.0 / 24,415.5 | 1,312.2 / 1,296.4 | 724.5 / 719.5 | ok/ok/ok |
+
+21/21 cells `gate=ok`, `differences: []`; `max_rss_bytes` ~1.45 GB in every mode (unchanged; the Linux `ru_maxrss` fork inheritance note in `dev/perf/receipts/native-m3/README.md`). The gate ran at host load 12.6–75.8 (v6: 4.8–10.9), so the walls are load-inflated (e.g. `stuff-worker-transpile` cold 5,869.5 → 14,284.0 ms, `stuff-dashboard-transpile` warm 959.8 → 2,277.4 ms); the parity cells are the contract.
+
+**Read.** 752192c27 is a checker-fix release in XSH itself (`src/sema/check/types.rs`): parser steady counters are flat (tinyspy-test 160,019 allocs/pass, 439‰; 69.13 MB) and the XTS warm exec allocations are unchanged from v6, so the pin moved no XTS work. All 21 full-mode gate cells are ok with `differences: []`; the one integration change is the `xsh-frontend` consumers baseline row refresh for the XTS-25 CLI change that landed since v6. Receipts in [dev/perf/receipts/native-752192c/README.md](../dev/perf/receipts/native-752192c/README.md).
 
 ### Milestone 2 ladder v6 — XSH pin 41cbb6462 (XSH-785 kill-group EPERM fix, #1950–#1957; xsht prepared-program release), Linux arm64 · 2027-01-02
 
