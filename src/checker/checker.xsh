@@ -10846,6 +10846,20 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
             ),
           ]
         }
+      } else if let Ok(binding) = entry_locals.get(name) {
+        let view = EntryEnv(
+          file:, entry:, text:, objects: ambient_objects, overloads: library_overloads, functions: library_functions,
+          export_names: library_export_names, exports:, types: type_models, entry_types:, scope: entry_scope, ids:, shapes: entry_shapes,
+          handlers:, locals: entry_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
+        )
+        guard let accepted = declared_compare(view, binding.wide ?? binding.type, .NamedType([print_type], [])) else {
+          return unsupported(file, span, "Unsupported print argument")
+        }
+        if ! accepted {
+          diagnostics += [
+            problem(file, span, "TS2345", f"Argument of type '{type_display(binding.wide ?? binding.type, false, 0)}' is not assignable to parameter of type '{print_type}'."),
+          ]
+        }
       } else if name in ambient_imports {
         return unsupported(file, span, "Unsupported print of imported value")
       } else {
@@ -10873,7 +10887,7 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
       return unsupported(file, span, "Unsupported statement in entry module")
     } else if let .LocalExport = stmt.kind {
       let local_name = if stmt.value != "" { stmt.value } else { stmt.name }
-      return unsupported(file, span, "Unsupported statement in entry module") when bound.symbols.get(local_name) is Ok(_)
+      continue when bound.symbols.get(local_name) is Ok(_)
       guard let at = name_token(text, span, "", local_name, false) else {
         return unsupported(file, span, "Unsupported statement in entry module")
       }
