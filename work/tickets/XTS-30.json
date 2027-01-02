@@ -1,16 +1,1 @@
-{
-  "kind": "ticket",
-  "version": 2,
-  "ref": {
-    "repo": "laputa-systems/xts",
-    "id": "XTS-30"
-  },
-  "title": "Differential harness shares one global JSX declaration across cases",
-  "priority": "P3",
-  "state": "open",
-  "problem": "Every generated jsx case declares `declare global { namespace JSX { interface IntrinsicElements { ... } } }`. When a mutated case changes a property (e.g. `id` mutated to `idasync`), every later syntax-clean jsx case in the same 200-file tsc check pass reports TS2717 (`Subsequent property declarations must have the same type`), so 14 rows mismatch even though each file checks clean alone. Where: dev/differential/ generator (jsx template) and runner; verified on seed 20 report (`632` classes: 14 `accepted-tsc-error TS2717`).",
-  "recommendation": "Check jsx cases per file (or give each case local JSX types instead of `declare global`), then re-baseline the seed-20 numbers. Harness artifact, not an XTS defect.",
-  "scope": [
-    "dev/differential"
-  ]
-}
+{"completion":{"revision":"dcdb67324b346b2f0aa4664316f55739e4cf2dd7","verified":"dcdb6732 already checks each .tsx case in its own tsc invocation, the ticket had stayed open after the fix. Verified on base ae35505b with the pinned tsc 7.1.2: seed 20 differential is 799/800 with 0 TS2717 rows (jsx 63/64, the one mismatch is a real parser difference c0083: tsc TS2657@19:5 vs xts TS1005@21:26). Checking the same 39 syntax-clean seed-20 jsx cases together in one tsc check pass, as before the fix, yields 4 TS2717 lines (c0342, c0382, c0419, c0547), so the isolation is what removes the artifact and no mismatch is hidden."},"kind":"ticket","priority":"P3","problem":"Every generated jsx case declares `declare global { namespace JSX { interface IntrinsicElements { ... } } }`. When a mutated case changes a property (e.g. `id` mutated to `idasync`), every later syntax-clean jsx case in the same 200-file tsc check pass reports TS2717 (`Subsequent property declarations must have the same type`), so 14 rows mismatch even though each file checks clean alone. Where: dev/differential/ generator (jsx template) and runner; verified on seed 20 report (`632` classes: 14 `accepted-tsc-error TS2717`).","recommendation":"Check jsx cases per file (or give each case local JSX types instead of `declare global`), then re-baseline the seed-20 numbers. Harness artifact, not an XTS defect.","ref":{"id":"XTS-30","repo":"laputa-systems/xts"},"resolution":"done","scope":["dev/differential"],"state":"closed","title":"Differential harness shares one global JSX declaration across cases","version":2}

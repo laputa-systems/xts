@@ -103,6 +103,14 @@ pure resolved(project: Project, importer: Str, specifier: Str) -> Str {
     let stem = literal.byte_slice(0, literal.byte_len() - 3)
     let kind = literal.byte_slice(literal.byte_len() - 3, 1)
     candidates = [f"{stem}{kind}ts", f"{stem}d.{kind}ts"]
+  } else if literal.ends_with(".mts") or literal.ends_with(".cts") {
+    let leaf = literal.byte_slice(0, literal.byte_len() - 4)
+    let kind = literal.byte_slice(literal.byte_len() - 3, 1)
+    candidates += [f"{leaf}.d.{kind}ts"]
+  } else if literal.ends_with(".ts") or literal.ends_with(".tsx") or literal.ends_with(".jsx") {
+    let width = if literal.ends_with(".ts") { 3 } else { 4 }
+    let leaf = literal.byte_slice(0, literal.byte_len() - width)
+    candidates += [f"{leaf}.ts", f"{leaf}.tsx", f"{leaf}.d.ts"]
   }
   for candidate in candidates { return candidate when candidate in project.sources }
   ""

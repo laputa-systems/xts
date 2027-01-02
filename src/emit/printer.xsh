@@ -2941,6 +2941,25 @@ pure cjs_imported(member: model.Statement) -> Str {
   if member.value == "" { member.name } else { member.value }
 }
 
+# The export lines tsc writes after an import's require binding: a default or namespace binding is assigned, a named binding reads through a live getter.
+pure cjs_import_exports(members: List[model.Statement], generated: Str, exported: Map[List[Str]]) -> Str {
+  var rules = ""
+  for member in members {
+    let names = exported.get(member.name) ?? []
+    continue when names.is_empty()
+    if member.kind == .NamespaceImport {
+      for name in names { rules += "\nexports." + name + " = " + member.name + ";" }
+    } else if member.kind == .DefaultImport {
+      for name in names { rules += "\nexports." + name + " = " + generated + ".default;" }
+    } else if member.kind is .Import(_) {
+      for name in names {
+        rules += "\nObject.defineProperty(exports, \"" + name + "\", { enumerable: true, get: function () { return " + generated + "." + cjs_imported(member) + "; } });"
+      }
+    }
+  }
+  rules
+}
+
 pure cjs_helpers(star: Bool, default_helper: Bool, export_star: Bool) -> List[Str] {
   collect {
     yield "var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) { if (k2 === undefined) k2 = k; var desc = Object.getOwnPropertyDescriptor(m, k); if (!desc || (\"get\" in desc ? !m.__esModule : desc.writable || desc.configurable)) { desc = { enumerable: true, get: function() { return m[k]; } }; } Object.defineProperty(o, k2, desc); }) : (function(o, m, k, k2) { if (k2 === undefined) k2 = k; o[k2] = m[k]; }));" when star or export_star
@@ -2990,6 +3009,20 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       if let .ModuleStatement(false, .Evaluate(value)) = stmt.kind {
         if let name = cjs_iife_name(value) { yield name }
       }
+    }
+  }
+  let imported_names = collect {
+    for stmt in statements {
+      if stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .NamespaceImport {
+        yield stmt.name when stmt.name != ""
+      }
+    }
+  }
+  var import_exports: Map[List[Str]] = {name: [] for name in imported_names}
+  for stmt in statements {
+    if stmt.kind == .LocalExport and stmt.value in imported_names {
+      let targets = import_exports[stmt.value]
+      if stmt.name not in targets { import_exports[stmt.value] = [@targets, stmt.name] }
     }
   }
   var enum_exports: Map[List[Str]] = {name: [] for name in iife_names}
@@ -3060,6 +3093,10 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     }
     if kind == .LocalExport {
       let local = stmt.value
+      if local in imported_names {
+        if stmt.name not in chain { chain += [stmt.name] }
+        continue
+      }
       if local in function_names {
         let line = f"exports.{stmt.name} = {local};"
         if line not in hoisted { hoisted += [line] }
@@ -3201,14 +3238,14 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     }
     if namespace_live != "" and default_live == "" and names_live.is_empty() {
       need_star = true
-      heads[start] = f"const {namespace_live} = __importStar(require({source}));"
+      heads[start] = f"const {namespace_live} = __importStar(require({source}));" + cjs_import_exports(members, "", import_exports)
       continue
     }
     if namespace_live != "" and default_live != "" {
       let generated = cjs_ident(head.specifier) |> cjs_unique(_, taken)
       taken += [generated]
       need_star = true
-      heads[start] = f"const {generated} = __importStar(require({source})), {namespace_live} = {generated};"
+      heads[start] = f"const {generated} = __importStar(require({source})), {namespace_live} = {generated};" + cjs_import_exports(members, generated, import_exports)
       rename[default_live] = CjsRef(base: generated, member: "default")
       continue
     }
@@ -3216,27 +3253,28 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
     continue when default_live == "" and names_live.is_empty()
     let generated = cjs_ident(head.specifier) |> cjs_unique(_, taken)
     taken += [generated]
+    let attached = cjs_import_exports(members, generated, import_exports)
     if default_live != "" and names_live.is_empty() {
       need_default = true
-      heads[start] = f"const {generated} = __importDefault(require({source}));"
+      heads[start] = f"const {generated} = __importDefault(require({source}));" + attached
       rename[default_live] = CjsRef(base: generated, member: "default")
       continue
     }
     let default_refs = [member for member in names_live if cjs_imported(member) == "default"]
     if default_live == "" and default_refs.len() == names_live.len() {
       need_default = true
-      heads[start] = f"const {generated} = __importDefault(require({source}));"
+      heads[start] = f"const {generated} = __importDefault(require({source}));" + attached
       for member in names_live { rename[member.name] = CjsRef(base: generated, member: "default") }
       continue
     }
     if default_live != "" or !default_refs.is_empty() {
       need_star = true
-      heads[start] = f"const {generated} = __importStar(require({source}));"
+      heads[start] = f"const {generated} = __importStar(require({source}));" + attached
       if default_live != "" { rename[default_live] = CjsRef(base: generated, member: "default") }
       for member in names_live { rename[member.name] = CjsRef(base: generated, member: cjs_imported(member)) }
       continue
     }
-    heads[start] = f"const {generated} = require({source});"
+    heads[start] = f"const {generated} = require({source});" + attached
     for member in names_live { rename[member.name] = CjsRef(base: generated, member: cjs_imported(member)) }
   }
   var lines = []

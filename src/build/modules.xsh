@@ -1,17 +1,24 @@
 ##! Link a bounded typed module graph.
+use src.build.rename
 use src.core.model
+use src.emit.lowering
 use src.emit.printer
 
-## Runtime declarations retained by the integer module linker.
-export enum Initializer { Fixed(Int), Mutable(Int), Setter(model.Setter), ReadBinding(Str) }
+## A function statement's emitted text and the module symbols its body reads and writes.
+export type Routine = {text: Str, reads: List[Str], writes: List[Str]}
+
+## Runtime declarations retained by the integer module linker. A computed declaration carries the statement text its module emitted and whether the binding may be reassigned.
+export enum Initializer { Fixed(Int), Mutable(Int), Setter(model.Setter), ReadBinding(Str), Computed(Bool, Str), Function(Routine) }
 ## A binding has one initializer shared by all import aliases.
 export type Value = {name: Str, initializer: Initializer}
 ## A local alias for a named export.
 export type Import = {local: Str, module: Str, name: Str}
 ## A named export of a local binding.
 export type Export = {name: Str, local: Str}
+## What one statement of a module does at its position. Leaf is a form the narrow linker handles below, Define declares a function, Declare emits the text of a computed declaration once the symbols it reads are initialized, and Run emits an effect statement once the module symbols it reads and writes allow it.
+export enum Step { Leaf, Define, Declare(List[Str]), Run(Str, List[Str], List[Str]) }
 ## A module with integer bindings and entry print effects.
-export type GraphModule = {name: Str, values: List[Value], imports: List[Import], exports: List[Export], stars: List[Str], prints: List[Str], unsupported_effect: Bool}
+export type GraphModule = {name: Str, values: List[Value], imports: List[Import], exports: List[Export], stars: List[Str], prints: List[Str], unsupported_effect: Bool, steps: List[Step] = []}
 ## Linking outcome.
 export enum LinkStatus { Linked, Invalid, Unsupported }
 ## Generated code or failure.
@@ -113,7 +120,45 @@ type Frame = {index: Int, next: Int}
 
 enum BoundSetter { ParameterWrite, ModuleWrite(Str, Bool) }
 
-pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str], setters: Map[BoundSetter]) -> LinkResult {
+pure step_refs(module: GraphModule) -> List[Str] {
+  collect {
+    for step in module.steps {
+      if let .Declare(refs) = step { yield @refs }
+      if let .Run(_, refs, _) = step { yield @refs }
+    }
+    for value in module.values {
+      if let .Function(routine) = value.initializer { yield @routine.reads }
+    }
+  }
+}
+
+pure routine_available(routine: Routine, initialized: Set[Str], routines: Map[Routine], writable: Set[Str], depth: Int) -> Bool {
+  return false when depth > 8
+  for read in routine.reads {
+    if let Ok(nested) = routines.get(read) {
+      return false unless routine_available(nested, initialized, routines, writable, depth + 1)
+    } else {
+      return false when read not in initialized
+    }
+  }
+  for target in routine.writes {
+    return false unless target in initialized and target in writable
+  }
+  true
+}
+
+pure available(refs: List[Str], initialized: Set[Str], routines: Map[Routine], writable: Set[Str]) -> Bool {
+  for item in refs {
+    if let Ok(routine) = routines.get(item) {
+      return false unless routine_available(routine, initialized, routines, writable, 0)
+    } else {
+      return false when item not in initialized
+    }
+  }
+  true
+}
+
+pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str], setters: Map[BoundSetter], routines: Map[Routine], writable: Set[Str]) -> LinkResult {
   var stack = [Frame(index: 0, next: 0)]
   var seen: Set[Int] = set.empty()
   seen = seen.add(0)
@@ -127,8 +172,8 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
     if next < statements.len() {
       stack[top].next += 1
       let stmt = statements[next]
-      continue unless stmt.kind is .Import(_) or stmt.kind in [model.Reexport, model.ExportAll, model.SideEffectImport]
-      if stmt.kind is .Import(_) and stmt.name not in graph[index].prints {
+      continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind in [model.Reexport, model.ExportAll, model.SideEffectImport]
+      if (stmt.kind is .Import(_) or stmt.kind == .DefaultImport) and stmt.name not in graph[index].prints {
         var used = false
         for use_site in statements {
           if use_site.kind is .Invoke(_) and use_site.name == stmt.name { used = true; break }
@@ -136,6 +181,11 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
         if !used {
           for value in graph[index].values {
             if value.initializer == .ReadBinding(stmt.name) { used = true; break }
+          }
+        }
+        if !used {
+          if let symbol = binding(graph, index, stmt.name) {
+            if symbol in step_refs(graph[index]) { used = true }
           }
         }
         continue unless used
@@ -150,7 +200,31 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
     }
     stack = stack[0..top]
     var slot = 0
-    for stmt in statements {
+    for position in range(statements.len()) {
+      let stmt = statements[position]
+      let step = if position < graph[index].steps.len() { graph[index].steps[position] } else { Leaf }
+      if step is .Define {
+        slot += 1
+        continue
+      }
+      if let .Declare(refs) = step {
+        return LinkResult(Unsupported, "") unless available(refs, initialized, routines, writable)
+        var declared_text = null
+        if let .Computed(_, text) = graph[index].values[slot].initializer { declared_text = text }
+        guard let text = declared_text else { return LinkResult(Unsupported, "") }
+        code += text + "\n"
+        initialized = initialized.add(f"m{index}_{slot}")
+        slot += 1
+        continue
+      }
+      if let .Run(text, refs, writes) = step {
+        return LinkResult(Unsupported, "") unless available(refs, initialized, routines, writable)
+        for target in writes {
+          return LinkResult(Unsupported, "") when target not in initialized or target not in writable
+        }
+        code += text + "\n"
+        continue
+      }
       if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) {
         initialized = initialized.add(f"m{index}_{slot}")
         slot += 1
@@ -162,11 +236,19 @@ pure effects(graph: List[GraphModule], files: List[model.Parsed], edges: Map[Str
           code += f"const {symbol} = {target};\n"
           initialized = initialized.add(symbol)
           slot += 1
+        } else if graph[index].values[slot].initializer is .Fixed(_) or graph[index].values[slot].initializer is .Mutable(_) {
+          initialized = initialized.add(f"m{index}_{slot}")
+          slot += 1
         } else { return LinkResult(Invalid, "") }
       } else if stmt.kind is .ExportSetter(_) {
         slot += 1
       } else if let .Invoke(argument) = stmt.kind {
         guard let symbol = binding(graph, index, stmt.name) else { return LinkResult(Invalid, "") }
+        if let Ok(routine) = routines.get(symbol) {
+          return LinkResult(Unsupported, "") unless routine_available(routine, initialized, routines, writable, 0)
+          code += printer.invocation(symbol, argument) + "\n"
+          continue
+        }
         guard let setter = setters.get(symbol) else { return LinkResult(Unsupported, "") }
         if let .ModuleWrite(target, takes_argument) = setter {
           return LinkResult(Unsupported, "") when target not in initialized or takes_argument != (argument != null)
@@ -243,6 +325,8 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
     }
   }
   var setters: Map[BoundSetter] = {}
+  var routines: Map[Routine] = {}
+  var writable: Set[Str] = set.empty()
   var code = ""
   var i = 0
   while i < graph.len() {
@@ -254,9 +338,17 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
         if let .Fixed(number) = initializer {
           code += f"const {symbol} = {number};\n"
         } else if let .Mutable(number) = initializer {
+          writable = writable.add(symbol)
           code += f"let {symbol} = {number};\n"
         } else if initializer is .ReadBinding(_) {
           return LinkResult(Unsupported, "") when files.is_empty()
+        } else if let .Computed(reassignable, _) = initializer {
+          return LinkResult(Unsupported, "") when files.is_empty()
+          if reassignable { writable = writable.add(symbol) }
+        } else if let .Function(routine) = initializer {
+          return LinkResult(Unsupported, "") when files.is_empty()
+          routines[symbol] = routine
+          code += routine.text + "\n"
         } else if let .Setter(setter) = initializer {
           return LinkResult(Unsupported, "") when files.is_empty()
           var bound = setter
@@ -288,7 +380,7 @@ pure render(graph: List[GraphModule], entry: Str, files: List[model.Parsed], edg
     i += 1
   }
   if !files.is_empty() {
-    let result = effects(graph, files, edges, setters)
+    let result = effects(graph, files, edges, setters, routines, writable)
     return result unless result.status == .Linked
     let exports = entry_exports(graph, root)
     return exports unless exports.status == .Linked
@@ -306,15 +398,229 @@ export pure edge_key(importer: Str, specifier: Str) -> Str {
   f"{importer.byte_len()}:{importer}{specifier}"
 }
 
+type Prepared = {steps: List[Step], initializers: List[Initializer], skip: Bool}
+
+enum Pending {
+  Skip,
+  PendingRoutine(model.FunctionValue, Int),
+  PendingImplementation(model.FunctionImplementation, Int),
+  PendingDeclaration(model.VariableKind, model.ValueExpression?, Int),
+  PendingDefault(model.ValueExpression, Int),
+  PendingEffect(model.FunctionStatement),
+}
+
+type Built = {step: Step, slot: Int, initializer: Initializer?}
+
+pure general_item(item: Pending) -> Bool {
+  match item {
+    Skip => false
+    else => true
+  }
+}
+
+pure type_names(file: model.Parsed) -> Set[Str] {
+  var out: Set[Str] = set.empty()
+  for stmt in file.statements {
+    match stmt.kind {
+      model.Interface(_) | .Generic(_) | .TemplateInterface(_) | .AmbientInterface(_) | .TypeAlias(_) | .TypeOnly(.NamedImport) => { out = out.add(stmt.name) }
+      else => {}
+    }
+    if let .ModuleStatement(_, .Erased(names, _)) = stmt.kind {
+      for name in names { out = out.add(name) }
+    }
+  }
+  out
+}
+
+pure type_argument_call(file: model.Parsed) -> Bool {
+  for site in file.calls {
+    return true unless site.type_arguments.is_empty()
+  }
+  for site in file.body_calls {
+    return true unless site.type_arguments.is_empty()
+  }
+  false
+}
+
+pure byte_of(text: Str, position: Int) -> Int {
+  return 0 when position < 0 or position >= text.byte_len()
+  text.byte_at(position) ?? 0
+}
+
+pure word_byte(byte: Int) -> Bool {
+  (byte >= 48 and byte <= 57) or (byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122) or byte == 95 or byte == 36 or byte >= 128
+}
+
+pure mentions(text: Str, word: Str) -> Bool {
+  let size = text.byte_len()
+  let length = word.byte_len()
+  return false when length == 0 or length > size
+  var at = 0
+  while at + length <= size {
+    var same = true
+    var offset = 0
+    while offset < length {
+      guard byte_of(text, at + offset) == (word.byte_at(offset) ?? 0) else {
+        same = false
+        break
+      }
+      offset += 1
+    }
+    if same and !word_byte(byte_of(text, at - 1)) and !word_byte(byte_of(text, at + length)) { return true }
+    at += 1
+  }
+  false
+}
+
+pure emit_statement(file: model.Parsed, stmt: model.FunctionStatement, span: model.Span) -> Str? {
+  var single = file
+  single.statements = [model.Statement(kind: .ModuleStatement(false, stmt), span:, name: "", annotation: "", value: "", specifier: "")]
+  let slots = printer.Slots("", {}, false)
+  guard let lines = printer.emit_hoisted(single, lowering.Bindings(), false, slots) else { return null }
+  return null when lines.len() != 1
+  lines[0]
+}
+
+pure prepare_step(file: model.Parsed, index: Int, stmt: model.Statement, item: Pending, symbols: Map[Str], symbol_set: Set[Str], writable: Set[Str]) -> Built? {
+  if let .PendingRoutine(function, slot) = item {
+    let symbol = f"m{index}_{slot}"
+    guard let mapped = rename.function_value(function, symbols) else { return null }
+    var out = mapped
+    out.name = symbol
+    guard let text = emit_statement(file, .LocalFunction(out), stmt.span) else { return null }
+    let writes = rename.writes([.LocalFunction(out)], symbol_set)
+    let reads = [name for name in rename.function_references(out, symbol_set) if name != symbol]
+    for target in writes {
+      return null when target not in writable
+    }
+    return Built(step: .Define, slot:, initializer: .Function(Routine(text:, reads:, writes:)))
+  }
+  if let .PendingImplementation(implementation, slot) = item {
+    return null when implementation.default_export
+    let symbol = f"m{index}_{slot}"
+    var parameters: List[model.ParameterBinding] = []
+    for parameter in implementation.parameters {
+      return null when parameter.kind == .ThisParameter
+      parameters += [model.ParameterBinding(target: .NamePattern(parameter.name), kind: parameter.kind, annotation: parameter.target, fallback: null)]
+    }
+    let function = model.FunctionValue(form: .DeclarationForm, asynchronous: false, name: stmt.name, type_parameters: implementation.type_parameters, parameters:, result: implementation.result, body: .ArrowBlock(implementation.body), generator: false)
+    guard let mapped = rename.function_value(function, symbols) else { return null }
+    var out = mapped
+    out.name = symbol
+    guard let text = emit_statement(file, .LocalFunction(out), stmt.span) else { return null }
+    let writes = rename.writes([.LocalFunction(out)], symbol_set)
+    let reads = [name for name in rename.function_references(out, symbol_set) if name != symbol]
+    for target in writes {
+      return null when target not in writable
+    }
+    return Built(step: .Define, slot:, initializer: .Function(Routine(text:, reads:, writes:)))
+  }
+  if let .PendingDeclaration(kind, initializer, slot) = item {
+    let symbol = f"m{index}_{slot}"
+    var renamed: model.ValueExpression? = null
+    if let given = initializer {
+      return null unless rename.pure_value(given)
+      guard let mapped = rename.expression(given, symbols) else { return null }
+      renamed = mapped
+    }
+    let declarator = model.Declarator(target: .NamePattern(symbol), annotation: null, initializer: renamed)
+    let statement: model.FunctionStatement = .Declaration(kind, [declarator])
+    guard let text = emit_statement(file, statement, stmt.span) else { return null }
+    let refs = rename.references([statement], symbol_set)
+    return Built(step: .Declare(refs), slot:, initializer: .Computed(kind != .Const, text))
+  }
+  if let .PendingDefault(expression, slot) = item {
+    let symbol = f"m{index}_{slot}"
+    return null unless rename.pure_value(expression)
+    guard let mapped = rename.expression(expression, symbols) else { return null }
+    let declarator = model.Declarator(target: .NamePattern(symbol), annotation: null, initializer: mapped)
+    let statement: model.FunctionStatement = .Declaration(.Const, [declarator])
+    guard let text = emit_statement(file, statement, stmt.span) else { return null }
+    let refs = rename.references([statement], symbol_set)
+    return Built(step: .Declare(refs), slot:, initializer: .Computed(false, text))
+  }
+  if let .PendingEffect(inner) = item {
+    guard let mapped = rename.statement(inner, symbols) else { return null }
+    guard let text = emit_statement(file, mapped, stmt.span) else { return null }
+    let refs = rename.references([mapped], symbol_set)
+    let writes = rename.writes([mapped], symbol_set)
+    return Built(.Run(text, refs, writes), -1, null)
+  }
+  Built(Leaf, -1, null)
+}
+
+pure prepare(graph: List[GraphModule], files: List[model.Parsed], pending: List[Pending], index: Int) -> Prepared? {
+  let file = files[index]
+  let module = graph[index]
+  var symbols: Map[Str] = {}
+  var visible = []
+  for j in range(module.values.len()) {
+    let name = module.values[j].name
+    return null when name == "" or name in visible
+    symbols[name] = f"m{index}_{j}"
+    visible += [f"m{index}_{j}"]
+  }
+  for imported in module.imports {
+    guard let symbol = binding(graph, index, imported.local) else {
+      return Prepared(steps: [], initializers: [], skip: true)
+    }
+    symbols[imported.local] = symbol
+    visible += [symbol]
+  }
+  var symbol_set: Set[Str] = set.empty()
+  for item in visible { symbol_set = symbol_set.add(item) }
+  var general = false
+  for item in pending {
+    if general_item(item) { general = true }
+  }
+  if general {
+    for item in visible {
+      return null when mentions(file.source.text, item)
+    }
+  }
+  var writable: Set[Str] = set.empty()
+  var initializers: List[Initializer] = []
+  for j in range(module.values.len()) {
+    let initializer = module.values[j].initializer
+    initializers += [initializer]
+    if initializer is .Mutable(_) { writable = writable.add(f"m{index}_{j}") }
+    if let .Computed(reassignable, _) = initializer {
+      if reassignable { writable = writable.add(f"m{index}_{j}") }
+    }
+  }
+  let steps: List[Step] = collect {
+    for position in range(file.statements.len()) {
+      let stmt = file.statements[position]
+      let item = if position < pending.len() { pending[position] } else { Skip }
+      guard let built = prepare_step(file, index, stmt, item, symbols, symbol_set, writable) else { return null }
+      if built.slot >= 0 {
+        return null when built.slot >= initializers.len()
+        if let replacement = built.initializer {
+          if let .Computed(reassignable, _) = replacement {
+            if reassignable { writable = writable.add(f"m{index}_{built.slot}") }
+          }
+          initializers[built.slot] = replacement
+        }
+      }
+      yield built.step
+    }
+  }
+  Prepared(steps:, initializers:, skip: false)
+}
+
 ## Bundle the reachable parsed files with the entry first and host print effects.
 export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
   return LinkResult(Invalid, "") when files.is_empty()
   let entry = files[0].source.name
   var graph = []
+  var pending: List[List[Pending]] = []
   for file in files {
     return LinkResult(Invalid, "") unless file.diagnostics.is_empty()
+    return LinkResult(Unsupported, "") when type_argument_call(file)
     let name = file.source.name
-    var module = GraphModule(name:, values: [], imports: [], exports: [], stars: [], prints: [], unsupported_effect: false)
+    let types = type_names(file)
+    var module = GraphModule(name:, values: [], imports: [], exports: [], stars: [], prints: [], unsupported_effect: false, steps: [])
+    var items: List[Pending] = []
     for stmt in file.statements {
       if stmt.kind is .ExportInteger(_) {
         return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
@@ -322,27 +628,36 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
         return LinkResult(Unsupported, "") when stmt.value != f"{number}"
         module.values += [Value(stmt.name, .Fixed(number))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
+        items += [Skip]
       } else if let .Constant(call) = stmt.kind {
         return LinkResult(Unsupported, "") when stmt.specifier != "" or stmt.name in ["eval", "arguments"]
         if let .Access(source, segments) = call.argument {
           return LinkResult(Unsupported, "") unless segments.is_empty()
           module.values += [Value(stmt.name, .ReadBinding(source))]
+        } else if call.argument == .NumericArgument {
+          guard let number = stmt.value.parse_int() else { return LinkResult(Unsupported, "") }
+          return LinkResult(Unsupported, "") when stmt.value != f"{number}"
+          module.values += [Value(stmt.name, .Fixed(number))]
         } else { return LinkResult(Unsupported, "") }
+        items += [Skip]
       } else if let .ExportLet(number) = stmt.kind {
         return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
         module.values += [Value(stmt.name, .Mutable(number))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
+        items += [Skip]
       } else if let .ExportSetter(setter) = stmt.kind {
         return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
         module.values += [Value(stmt.name, .Setter(setter))]
         module.exports += [Export(name: stmt.name, local: stmt.name)]
+        items += [Skip]
       } else if stmt.kind == .ExportAll {
         return LinkResult(Unsupported, "") when stmt.name != ""
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
         module.stars += [target]
-      } else if stmt.kind is .Import(_) or stmt.kind == .Reexport {
+        items += [Skip]
+      } else if stmt.kind is .Import(_) or stmt.kind == .Reexport or stmt.kind == .DefaultImport {
         guard let target = edges.get(edge_key(name, stmt.specifier)) else { return LinkResult(Invalid, "") }
-        return LinkResult(Unsupported, "") when stmt.kind is .Import(_) and stmt.name in ["eval", "arguments"]
+        return LinkResult(Unsupported, "") when (stmt.kind is .Import(_) or stmt.kind == .DefaultImport) and stmt.name in ["eval", "arguments"]
         var local = stmt.name
         var original = stmt.value
         if original == "" { original = stmt.name }
@@ -351,15 +666,68 @@ export pure bundle(files: List[model.Parsed], edges: Map[Str]) -> LinkResult {
           module.exports += [Export(name: stmt.name, local:)]
         }
         module.imports += [Import(local:, module: target, name: original)]
+        items += [Skip]
       } else if stmt.kind is .PrintInteger(_) or stmt.kind is .Invoke(_) or stmt.kind == .SideEffectImport or stmt.kind == .ModuleMarker {
-        continue
+        items += [Skip]
       } else if stmt.kind == .Print {
         module.prints += [stmt.name]
+        items += [Skip]
+      } else if stmt.kind == .LocalExport {
+        let local = if stmt.value != "" { stmt.value } else { stmt.name }
+        if local not in types { module.exports += [Export(name: stmt.name, local:)] }
+        items += [Skip]
+      } else if let .ModuleStatement(exported, inner) = stmt.kind {
+        if let .LocalFunction(function) = inner {
+          return LinkResult(Unsupported, "") when stmt.name in ["eval", "arguments"]
+          let slot = module.values.len()
+          module.values += [Value(stmt.name, .Function(Routine(text: "", reads: [], writes: [])))]
+          if exported { module.exports += [Export(name: stmt.name, local: stmt.name)] }
+          items += [PendingRoutine(function, slot)]
+        } else if let .Declaration(kind, declarators) = inner {
+          return LinkResult(Unsupported, "") when declarators.len() != 1
+          guard let declared = rename.pattern_name(declarators[0].target) else { return LinkResult(Unsupported, "") }
+          return LinkResult(Unsupported, "") when declared in ["eval", "arguments"]
+          let slot = module.values.len()
+          module.values += [Value(declared, .Computed(kind != .Const, ""))]
+          if exported { module.exports += [Export(name: declared, local: declared)] }
+          items += [PendingDeclaration(kind, declarators[0].initializer, slot)]
+        } else if let .Evaluate(_) = inner {
+          return LinkResult(Unsupported, "") when exported
+          items += [PendingEffect(inner)]
+        } else {
+          return LinkResult(Unsupported, "")
+        }
+      } else if let .ExportDefault(expression) = stmt.kind {
+        return LinkResult(Unsupported, "") when stmt.name != "default"
+        let slot = module.values.len()
+        module.values += [Value("default", .Computed(false, ""))]
+        module.exports += [Export(name: "default", local: "default")]
+        items += [PendingDefault(expression, slot)]
+      } else if let .Implementation(implementation) = stmt.kind {
+        return LinkResult(Unsupported, "") when implementation.default_export or stmt.name in ["eval", "arguments"]
+        let slot = module.values.len()
+        module.values += [Value(stmt.name, .Function(Routine(text: "", reads: [], writes: [])))]
+        module.exports += [Export(name: stmt.name, local: stmt.name)]
+        items += [PendingImplementation(implementation, slot)]
       } else {
         return LinkResult(Unsupported, "")
       }
     }
     graph += [module]
+    pending += [items]
+  }
+  var index = 0
+  while index < graph.len() {
+    guard let prepared = prepare(graph, files, pending[index], index) else { return LinkResult(Unsupported, "") }
+    if !prepared.skip {
+      graph[index].steps = prepared.steps
+      var j = 0
+      while j < graph[index].values.len() {
+        graph[index].values[j].initializer = prepared.initializers[j]
+        j += 1
+      }
+    }
+    index += 1
   }
   render(graph, entry, files, edges)
 }

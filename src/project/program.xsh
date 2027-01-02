@@ -362,7 +362,7 @@ pure advance(current: Graph, files: Map[Str], operation: Operation, prior: List[
         let linked_star = library and checks(operation) and operation != .CheckedBundle and stmt.name == ""
         return Err(problem(file.source.id, stmt.span, "unsupported", if library and checks(operation) { "Aliased star re-export is unsupported" } else { "Star export linking is unsupported" })) unless (operation == .Bundle and stmt.name == "") or linked_star
       }
-      if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport { graph.integers = true }
+      if stmt.kind is .ExportInteger(_) or stmt.kind is .ExportLet(_) or stmt.kind is .ExportSetter(_) or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport or stmt.kind is .ModuleStatement(_, _) or stmt.kind is .LocalExport or stmt.kind is .ExportDefault(_) or stmt.kind is .DefaultImport or stmt.kind is .Implementation(_) { graph.integers = true }
       continue unless stmt.kind is .Import(_) or stmt.kind == .DefaultImport or stmt.kind == .Reexport or stmt.kind == .ExportAll or stmt.kind == .SideEffectImport or (stmt.kind is .TypeOnly(_) and stmt.specifier != "")
       let key = modules.edge_key(file.source.name, stmt.specifier)
       continue when key in graph.edges
@@ -666,13 +666,15 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
   let id = entry.source.id
   var imports: Map[model.Parsed] = {}
   var linked = checker.LinkedModules(entry: {}, libraries: {})
+  var integer_bundle = null
   if operation != .Emit {
-    if graph.integers and operation == .Bundle {
+    if graph.integers and operation in [Bundle, CheckedBundle] {
       let bundle = modules.bundle(sources, graph.edges)
       if bundle.status != .Linked { return problem(id, start, "unsupported", "Unsupported module graph") }
-      return ResultSet(diagnostics: [], artifacts: [], bundle: bundle.code)
+      integer_bundle = bundle.code
+      if operation == .Bundle { return ResultSet(diagnostics: [], artifacts: [], bundle: bundle.code) }
     }
-    if operation in [Bundle, CheckedBundle] and (entry.statements.is_empty() or ! (entry.statements[0].kind is .Import(_))) {
+    if operation in [Bundle, CheckedBundle] and !graph.integers and (entry.statements.is_empty() or ! (entry.statements[0].kind is .Import(_))) {
       return problem(id, start, "unsupported", "Expected an entry import")
     }
     if operation in [Bundle, CheckedBundle] {
@@ -705,13 +707,22 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
   }
 
   if operation in [Bundle, CheckedBundle] {
+    if let code = integer_bundle { return ResultSet(diagnostics: [], artifacts: [], bundle: code) }
     let bundle = linker.link(entry, imports)
     return problem(id, start, "unsupported", "Unsupported module graph") when bundle == ""
     return ResultSet(diagnostics: [], artifacts: [], bundle:)
   }
 
-  let named: Map[model.Parsed] = {file.source.name: file for file in sources}
-  let project = exports.Project(sources: named)
+  var named: Map[model.Parsed] = {file.source.name: file for file in sources}
+  if operation == .Emit {
+    var slot = graph.base + sources.len()
+    for name in files.keys() |> sort {
+      continue unless model.declaration_file(name) and name not in named
+      named[name] = parse(files, slot, name)
+      slot += 1
+    }
+  }
+  let project = exports.Project(sources: named, whole: operation == .Emit)
   let artifacts: List[Artifact] = collect {
     for file in sources {
       if file.source.name in files {
