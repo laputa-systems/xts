@@ -90,6 +90,12 @@ guard snapshot.file_sha(xsh) in [
   "4b0022dda40070cdd3f9e253a4f4b6e3fb3fc6b3fce5810c64c8ef569f09108f",
   "79651dccb8071d203ce0aebe94ca9b76d809cd94b0dea1ede9de0dce6dcdc594",
   "f3a93bb7f20b83c7bbf1f38fee2abf1546237dfc807b329f457f4083777a7de6",
+  "aac252f4985e67b0ca9938e4a6bc300a66c00e0460e401bf260f29dfd8bfab19",
+  "ec932b40daa2bf4d88fe65cc1a842f22ed9d8bd727e494fd5f54993f54d77688",
+  "1e30ebac0ab89de2ca6180e3036a77552cec90c1c58c14ef70b921984a7a892d",
+  "9d09a682c77cb61481977663fa2aaa08ecc81122b55b14e2ff766b6f0f1fd22b",
+  "12d860807ad0ae6e93c8faea6bfef065cf564c7f0541e8287f4387c0afbfc7e6",
+  "f240c2dd24050eb665606ef7a941219e95a6ec46fd9b0fdc7bd9b6294b1cd009",
 ] else {
   print f"unexpected XSH digest: {args[0]} has sha256 {snapshot.file_sha(xsh)}"
   exit 2
