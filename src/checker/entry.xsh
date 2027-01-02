@@ -229,7 +229,8 @@ pure declaration_primitive(declaration: model.ImmutableDeclaration) -> Primitive
 }
 
 pure expression_primitive(value: model.ValueExpression, scopes: List[Int], index: EntryIndex) -> Primitive? {
-  if let .ReadName(name) = value {
+  if let .ReadName(name_raw) = value {
+    let name = model.plain_name(name_raw)
     guard let declaration = resolved_immutable(name, scopes, index) else { return null }
     return null when declaration.kind != "const"
     return declaration_primitive(declaration)
@@ -284,7 +285,7 @@ pure same_scopes(left: List[Int], right: List[Int]) -> Bool {
 }
 
 pure pure_expression(value: model.ValueExpression) -> Bool {
-  if let .ReadName(name) = value { return name != "this" and name != "super" }
+  if let .ReadName(name_raw) = value { let name = model.plain_name(name_raw); return name != "this" and name != "super" }
   if let .Scalar(_) = value { return true }
   if let .RegularExpression(_) = value { return true }
   if let .ParenthesizedValue(inner) = value { return pure_expression(inner) }
@@ -435,7 +436,8 @@ pure literal_has_property(value: model.ValueExpression, property: Str) -> Bool {
 
 pure delete_required(site: model.DeleteSite, index: EntryIndex) -> Bool {
   let base = unwrap_parenthesized(site.base)
-  if let .ReadName(name) = base {
+  if let .ReadName(name_raw) = base {
+    let name = model.plain_name(name_raw)
     guard let declaration = resolved_immutable(name, site.scopes, index) else { return false }
     if let annotation = declaration.annotation {
       if let optional = object_property_optional(annotation, site.property) { return !optional }
@@ -806,7 +808,8 @@ pure destruct_display(source: DestructSource, context: scanner.CursorContext, sc
       if let .BooleanLiteral(flag) = literal { return if flag { "true" } else { "false" } }
       return "null"
     }
-    if let .ReadName(name) = value {
+    if let .ReadName(name_raw) = value {
+      let name = model.plain_name(name_raw)
       return "undefined" when name == "undefined"
       if let known = typed_name_type(context, name, scopes) { return destruct_display(.TypeSource(known), context, scopes, depth + 1) }
     }
@@ -854,7 +857,8 @@ pure destruct_element(source: DestructSource, index: Int, context: scanner.Curso
       return .WidenedSource(elements[index]) when index >= 0 and index < elements.len()
       return .TypeSource(.NamedType(["undefined"], []))
     }
-    if let .ReadName(name) = value {
+    if let .ReadName(name_raw) = value {
+      let name = model.plain_name(name_raw)
       if let known = typed_name_type(context, name, scopes) { return destruct_element(.TypeSource(known), index, context, scopes, depth + 1) }
     }
     return .UnknownSource
@@ -1535,7 +1539,8 @@ pure jsx_value_type(expression: model.ValueExpression, context: scanner.CursorCo
     return .LiteralTypeNode(.StringLiteral(quoted_raw(text.cooked)))
   }
   if let .Sequence(_, right) = expression { return jsx_value_type(right, context, scopes, index, scope, depth + 1) }
-  if let .ReadName(name) = expression {
+  if let .ReadName(name_raw) = expression {
+    let name = model.plain_name(name_raw)
     return .NamedType(["undefined"], []) when name == "undefined"
     if let found = entry_typed_scope(context, name, scopes) { return declared_normalize(found, scope, 0) }
     if let declaration = resolved_immutable(name, scopes, index) {
@@ -1654,7 +1659,7 @@ pure jsx_object_literal(elements: List[model.ObjectElement], context: scanner.Cu
       if let initializer = element.initializer {
         found = jsx_value_type(initializer, context, scopes, index, scope, depth + 1)
       } else {
-        found = jsx_value_type(.ReadName(name), context, scopes, index, scope, depth + 1)
+        found = jsx_value_type(.ReadName(model.plain_name(name)), context, scopes, index, scope, depth + 1)
       }
       guard let target = found else { return null }
       yield .TypedProperty(name, false, target)
@@ -1668,7 +1673,7 @@ pure jsx_function_type(function: model.FunctionValue, context: scanner.CursorCon
   for parameter in function.parameters {
     continue when parameter.kind == .ThisParameter
     var name = ""
-    if let .NamePattern(bound) = parameter.target { name = bound }
+    if let .NamePattern(bound_raw) = parameter.target { let bound = model.plain_name(bound_raw); name = bound }
     var target: model.SignatureType = any_signature()
     if let annotation = parameter.annotation { target = declared_normalize(annotation, scope, 0) }
     parameters += [model.Parameter(name:, kind: parameter.kind, target:)]
@@ -1720,7 +1725,8 @@ pure component_props(name: Str, statements: List[model.Statement]) -> model.Sign
     }
     if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
       for declarator in declarators {
-        if let .NamePattern(bound) = declarator.target {
+        if let .NamePattern(bound_raw) = declarator.target {
+          let bound = model.plain_name(bound_raw)
           if bound == name {
             if let initializer = declarator.initializer {
               if let .FunctionExpression(function) = initializer { return function_props(function.parameters) }
@@ -1890,7 +1896,8 @@ pure indexed_access_diagnostics(source: model.Source, context: scanner.CursorCon
   let word = declared_word(index_type)
   if word == "boolean" or word == "undefined" { return [ts2538(source.id, site.index_span, word)] }
   if let .Construct(target, _) = unwrap_parenthesized(site.receiver) {
-    if let .ReadName(name) = target {
+    if let .ReadName(name_raw) = target {
+      let name = model.plain_name(name_raw)
       if let class_site = class_site_named(context, name, site.receiver_span.start) {
         return class_index(source.id, context, scope, site, class_site, index_type)
       }
@@ -2427,7 +2434,7 @@ pure function_value_signature(function: model.FunctionValue) -> model.SignatureT
   for parameter in function.parameters {
     continue when parameter.kind == .ThisParameter
     var name = ""
-    if let .NamePattern(bound) = parameter.target { name = bound }
+    if let .NamePattern(bound_raw) = parameter.target { let bound = model.plain_name(bound_raw); name = bound }
     var target: model.SignatureType = any_signature()
     if let annotation = parameter.annotation { target = annotation }
     parameters += [model.Parameter(name:, kind: parameter.kind, target:)]
@@ -2515,7 +2522,8 @@ export pure module_value_types(parsed: model.Parsed, exported_only = true) -> Ma
       }
       if let .Declaration(_, declarators) = inner {
         for declarator in declarators {
-          if let .NamePattern(name) = declarator.target {
+          if let .NamePattern(name_raw) = declarator.target {
+            let name = model.plain_name(name_raw)
             var target: model.SignatureType? = null
             if let annotation = declarator.annotation {
               target = annotation
@@ -2564,7 +2572,8 @@ pure constraint_violated(argument: model.SignatureType, constraint: model.Signat
 pure call_check_diagnostics(source: model.Source, context: scanner.CursorContext, scope: DeclaredScope, global_env: environment.Environment, values: Map[model.SignatureType], site: model.CallCheckSite) -> List[model.Diagnostic] {
   var callee_type: model.SignatureType? = null
   if site.construct {
-    if let .ReadName(name) = site.callee {
+    if let .ReadName(name_raw) = site.callee {
+      let name = model.plain_name(name_raw)
       if let Ok(constraint) = global_env.type_constraints.get(name) {
         return collect {
           for i in range(site.type_arguments.len()) {
@@ -2583,11 +2592,13 @@ pure call_check_diagnostics(source: model.Source, context: scanner.CursorContext
     }
     return []
   }
-  if let .ReadName(name) = site.callee {
+  if let .ReadName(name_raw) = site.callee {
+    let name = model.plain_name(name_raw)
     if let Ok(found) = values.get(name) { callee_type = found }
     if callee_type == null { callee_type = typed_name_type(context, name, site.scopes) }
   } else if let .PropertyAccess(base, member) = site.callee {
-    if let .ReadName(name) = base {
+    if let .ReadName(name_raw) = base {
+      let name = model.plain_name(name_raw)
       var receiver: model.SignatureType? = null
       if let Ok(found) = values.get(name) { receiver = found }
       if receiver == null { receiver = typed_name_type(context, name, site.scopes) }

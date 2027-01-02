@@ -3,14 +3,14 @@ use src.core.locations
 use src.core.model
 use src.emit.lowering
 use src.emit.names
+use src.emit.sourcemap
 
 ## JavaScript and a source map v3 mappings field for one input.
 export type Output = {code: Str, mappings: Str}
 
-type Lines = {lines: List[Str], segments: List[Str]}
+## Emitted JavaScript chunks (a chunk may hold several generated lines, as a template literal does) and each chunk's source anchor per generated line.
+export type Lines = {lines: List[Str], anchors: List[List[sourcemap.Anchor]]}
 
-# One character per base64 VLQ digit, so a digit is a table read rather than a slice of the alphabet.
-const vlq_chars = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "/"]
 # The empty list a statement without template breaks reads instead of building one.
 const no_offsets: List[Int] = []
 
@@ -21,25 +21,6 @@ export type Slots = {default_name: Str, outside: Map[Str], rewrite: Bool, preser
 
 ## Input errors never return a partial script or map.
 export enum Failure { ParseErrors, InvalidSpan, Unsupported }
-
-pure vlq(delta: Int) -> Str {
-  var n = delta * 2
-  if n < 0 { n = 1 - n }
-  return vlq_chars[n] when n < 32
-  let low = vlq_chars[n % 32 + 32]
-  n = n / 32
-  return low + vlq_chars[n] when n < 32
-  let mid = vlq_chars[n % 32 + 32]
-  n = n / 32
-  var encoded = low + mid
-  while n > 0 {
-    var digit = n % 32
-    n = n / 32
-    if n > 0 { digit += 32 }
-    encoded += vlq_chars[digit]
-  }
-  encoded
-}
 
 pure procedure_body(statements: List[model.BodyStatement]) -> Str {
   var code = "{ "
@@ -1658,7 +1639,8 @@ pure erased_export(stmt: model.Statement, locals: List[Str], types: List[Str], i
   match stmt.kind {
     model.Reexport => !(imports.get("export " + stmt.name) ?? true)
     model.ExportDefault(expression) => {
-      if let .ReadName(local) = expression {
+      if let .ReadName(local_raw) = expression {
+        let local = model.plain_name(local_raw)
         return false when local == "" or local in locals
         return local in types or !(imports.get(local) ?? true)
       }
@@ -1752,7 +1734,10 @@ pure clause_code(members: List[model.Statement], linked: Bool, uses: Uses, local
 ## Emit one mapping segment per generated line: a statement starts at its source position and each line break inside it, as in a template, maps to the start of the next source line. Linked modules omit their import/export syntax.
 export pure emit(file: model.Parsed, linked: Bool, bindings: lowering.Bindings = lowering.Bindings(), rewrite = false) -> Result[Output, Failure] {
   let emitted = emit_lines(file, linked, bindings, .Whole, Slots("", {}, rewrite))?
-  Ok(Output(code: emitted.lines.join("\n"), mappings: emitted.segments.join(";")))
+  let anchors = collect {
+    for chunk in emitted.anchors { yield @chunk }
+  }
+  Ok(Output(code: emitted.lines.join("\n"), mappings: sourcemap.encode_anchors(anchors)))
 }
 
 ## Whether a default export expression is an anonymous function, arrow or class, which takes the name default and would take another from a binding.
@@ -1765,8 +1750,8 @@ export pure anonymous_definition(expression: model.ValueExpression) -> Bool {
 }
 
 ## The statements of a module for a bundle, in source order: an import of a package or of a file in slots.outside stays a line of its own, and an export of the entry stays as written. In another module a default export is named, or its expression is bound to slots.default_name, and an import of a name that the bundle binds is dropped.
-export pure emit_hoisted(file: model.Parsed, bindings: lowering.Bindings, entry: Bool, slots: Slots) -> Result[List[Str], Failure] {
-  Ok(emit_lines(file, false, bindings, if entry { .Entry } else { .Member }, slots)?.lines)
+export pure emit_hoisted(file: model.Parsed, bindings: lowering.Bindings, entry: Bool, slots: Slots) -> Result[Lines, Failure] {
+  emit_lines(file, false, bindings, if entry { .Entry } else { .Member }, slots)
 }
 
 pure enum_reads(statements: List[model.Statement]) -> List[Str] {
@@ -1793,10 +1778,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   var slots = input
   if source.source.name.ends_with(".tsx") { slots.preserve = true }
   var lines = []
-  var segments = []
+  var anchors: List[List[sourcemap.Anchor]] = []
   var previous = locations.origin
-  var mapped_line = 0
-  var mapped_column = 0
   return Err(ParseErrors) when ! source.diagnostics.is_empty()
   let scope = lowering.module_scope(source.statements)
   let jsx = jsx_factory_config(source.source.text)
@@ -1805,7 +1788,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   var file = source
   file.statements = lowered
   let source_lines = locations.line_starts(file.source.text)
-  return Err(Unsupported) when file.escaped_keywords and !model.declaration_file(file.source.name)
   if !linked and hoist == .Whole and file.source.name.ends_with(".cts") {
     return commonjs_lines(file)
   }
@@ -1901,14 +1883,14 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   if !linked and !model.declaration_file(file.source.name) {
     if file.source.text.starts_with("#!") {
       lines += [file.source.text.split("\n")[0].replace("\r", with: "")]
-      segments += ["AAAA"]
+      anchors += [[sourcemap.Anchor(line: 0, column: 0)]]
     }
     let script = !has_module_syntax(file)
     return Err(Unsupported) when !script and file.source.name.ends_with(".cts")
     let leads = leads_with_strict(file.statements)?
     if script and !leads and hoist == .Whole {
       lines += ["\"use strict\";"]
-      segments += ["AAAA"]
+      anchors += [[sourcemap.Anchor(line: 0, column: 0)]]
     }
   }
   var duplicate_imports: Set[Int] = set.empty()
@@ -2021,7 +2003,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
           code = "export default " + text
         }
         model.ExportDefault(expression) => {
-          if let .ReadName(local) = expression {
+          if let .ReadName(local_raw) = expression {
+            let local = model.plain_name(local_raw)
             continue when local != "" and !(local in locals) and (local in types or !(imports.get(local) ?? true))
           }
           return Err(Unsupported) when linked
@@ -2119,31 +2102,30 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
     if let declaration = class_decl {
       if declaration.exported { module_seen = true }
     }
-    segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
+    var chunk_anchors: List[sourcemap.Anchor] = [sourcemap.Anchor(line: point.line, column: point.column)]
     previous = point
-    mapped_line = point.line
-    mapped_column = point.column
+    var current_line = point.line
     let starts = if file.template_breaks.is_empty() { no_offsets } else { [offset for offset in file.template_breaks if offset > stmt.span.start and offset < stmt.span.end] }
     for index in range(line_breaks(code)) {
-      var next_line = mapped_line + 1
+      var next_line = current_line + 1
       if index < starts.len() {
         guard let inside = locations.locate_lines(file.source.text, source_lines, model.Span(start: starts[index], end: starts[index]), previous) else { return Err(InvalidSpan) }
         previous = inside
         next_line = inside.line
       }
-      segments += ["AA" + vlq(next_line - mapped_line) + vlq(-mapped_column)]
-      mapped_line = next_line
-      mapped_column = 0
+      chunk_anchors += [sourcemap.Anchor(line: next_line, column: 0)]
+      current_line = next_line
     }
+    anchors += [chunk_anchors]
   }
   return Err(Unsupported) when overload != null
   if hoist == .Whole and !linked and !model.declaration_file(file.source.name) and !module_seen and has_module_syntax(file) {
     let text = file.source.text
     guard let point = locations.locate_lines(text, source_lines, model.Span(start: text.byte_len(), end: text.byte_len()), previous) else { return Err(InvalidSpan) }
     lines += ["export {};"]
-    segments += ["AA" + vlq(point.line - mapped_line) + vlq(point.column - mapped_column)]
+    anchors += [[sourcemap.Anchor(line: point.line, column: point.column)]]
   }
-  Ok(Lines(lines:, segments:))
+  Ok(Lines(lines:, anchors:))
 }
 
 type CjsRef = {base: Str, member: Str}
@@ -2431,7 +2413,7 @@ pure cjs_inlineable(value: model.ValueExpression) -> Bool {
 
 pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.ValueExpression? {
   if let .ReadName(name) = value {
-    if let Ok(ref) = rename.get(name) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
+    if let Ok(ref) = rename.get(model.plain_name(name)) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
     return value
   }
   if let .Scalar(_) = value { return value }
@@ -2531,7 +2513,7 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
   if let .Apply(callee, arguments) = value {
     var target: model.ValueExpression? = null
     if let .ReadName(name) = callee {
-      if let Ok(ref) = rename.get(name) {
+      if let Ok(ref) = rename.get(model.plain_name(name)) {
         target = .ParenthesizedValue(.Sequence(.Scalar(.NumberLiteral("0")), .PropertyAccess(.ReadName(ref.base), ref.member)))
       }
     }
@@ -2608,7 +2590,7 @@ pure cjs_statement(item: model.FunctionStatement, rename: Map[CjsRef]) -> model.
   }
   if let .Reassign(target, right) = item {
     guard let mapped = cjs_value(right, rename) else { return null }
-    if let Ok(ref) = rename.get(target) { return .Evaluate(.Assignment(.PropertyAccess(.ReadName(ref.base), ref.member), .Assign, mapped)) }
+    if let Ok(ref) = rename.get(model.plain_name(target)) { return .Evaluate(.Assignment(.PropertyAccess(.ReadName(ref.base), ref.member), .Assign, mapped)) }
     return .Reassign(target, mapped)
   }
   if let .ReturnValue(value) = item {
@@ -2828,7 +2810,7 @@ pure cjs_iife_name(value: model.ValueExpression) -> Str? {
       return null unless function.parameters.len() == 1
       if let .NamePattern(parameter) = function.parameters[0].target {
         if let .Binary(.ReadName(name), .LogicalOr, .ParenthesizedValue(.Assignment(.ReadName(target), .Assign, .ObjectLiteral([], _)))) = arguments[0] {
-          return name when name == parameter and target == name
+          return model.plain_name(name) when model.plain_name(name) == model.plain_name(parameter) and model.plain_name(target) == model.plain_name(name)
         }
       }
     }
@@ -2904,7 +2886,7 @@ pure cjs_target_items(elements: List[model.PatternElement], rename: Map[CjsRef])
 
 pure cjs_pattern_target(pattern: model.Pattern, rename: Map[CjsRef]) -> model.ValueExpression? {
   if let .NamePattern(name) = pattern {
-    if let Ok(ref) = rename.get(name) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
+    if let Ok(ref) = rename.get(model.plain_name(name)) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
     return .PropertyAccess(.ReadName("exports"), name)
   }
   if let .ObjectPattern(properties, _) = pattern {
@@ -3028,7 +3010,8 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   for stmt in statements {
     if let .ModuleStatement(true, .Declaration(_, declarators)) = stmt.kind {
       for declarator in declarators {
-        if let .NamePattern(name) = declarator.target {
+        if let .NamePattern(raw_name) = declarator.target {
+          let name = model.plain_name(raw_name)
           if name in iife_names and declarator.initializer == null and name not in enum_exports[name] {
             enum_exports[name] = [@enum_exports[name], name]
           }
@@ -3059,7 +3042,8 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue unless exported
       if let .Declaration(_, declarators) = inner {
         for declarator in declarators {
-          if let .NamePattern(written) = declarator.target {
+          if let .NamePattern(raw_written) = declarator.target {
+            let written = model.plain_name(raw_written)
             if written in iife_names {
               for target in enum_exports[written] { if target not in chain { chain += [target] } }
               continue
@@ -3352,7 +3336,7 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
         var assigns = []
         for declarator in declarators {
           var name = ""
-          if let .NamePattern(written) = declarator.target { name = written } else { return Err(Unsupported) }
+          if let .NamePattern(written) = declarator.target { name = model.plain_name(written) } else { return Err(Unsupported) }
           guard let initializer = declarator.initializer else {
             if name in iife_names { lines += [f"{variable_keyword(binding)} {name};"] }
             continue
@@ -3461,5 +3445,6 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   }
   let dynamic = [line for line in lines if "__importStar(require(" in line] != []
   lines = ["\"use strict\";", @cjs_helpers(need_star or dynamic, need_default, need_export_star), @lines]
-  Ok(Lines(lines:, segments: ["AAAA" for _ in range(lines.len())]))
+  let origin_anchor = sourcemap.Anchor(line: 0, column: 0)
+  Ok(Lines(lines:, anchors: [[origin_anchor] for _ in lines]))
 }

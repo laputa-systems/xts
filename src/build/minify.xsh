@@ -1459,8 +1459,8 @@ pure reprint(parsed: model.Parsed) -> Str? {
       return null
     }
   }
-  if let Ok(lines) = printer.emit_hoisted(parsed, lowering.Bindings(), true, printer.Slots("", {}, false)) {
-    lines.join("\n")
+  if let Ok(printed) = printer.emit_hoisted(parsed, lowering.Bindings(), true, printer.Slots("", {}, false)) {
+    printed.lines.join("\n")
   } else {
     null
   }

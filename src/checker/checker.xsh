@@ -791,7 +791,7 @@ pure binding_parameters(parameters: List[model.ParameterBinding]) -> List[Defaul
     for parameter in parameters {
       continue when parameter.kind == .ThisParameter
       var name = ""
-      if let .NamePattern(written) = parameter.target { name = written }
+      if let .NamePattern(written_raw) = parameter.target { let written = model.plain_name(written_raw); name = written }
       var target: model.SignatureType = .NamedType(["any"], [])
       if let annotation = parameter.annotation { target = annotation }
       let optional = parameter.kind == .OptionalParameter or parameter.kind == .RestParameter or parameter.fallback != null
@@ -2968,7 +2968,8 @@ pure expression_type(value: model.ValueExpression, handlers: Map[EntryFunction],
   if let .Scalar(.BooleanLiteral(flag)) = value { return .LiteralTypeNode(.BooleanLiteral(flag)) }
   return .NamedType(["null"], []) when value is .Scalar(.NullLiteral)
   return .NamedType(["undefined"], []) when value == .ReadName("undefined")
-  if let .ReadName(name) = value {
+  if let .ReadName(name_raw) = value {
+    let name = model.plain_name(name_raw)
     if let Ok(handler) = handlers.get(name) { return handler_type(handler) }
     return null
   }
@@ -3812,7 +3813,8 @@ pure entry_block(
   var diagnostics: List[model.Diagnostic] = []
   for statement in suite.statements {
     if let .Evaluate(expression) = statement {
-      if let .Apply(.PropertyAccess(.ReadName(binding), method), call_arguments) = expression {
+      if let .Apply(.PropertyAccess(.ReadName(binding_raw), method), call_arguments) = expression {
+        let binding = model.plain_name(binding_raw)
         if let Ok(instance) = instances.get(binding) {
           return MethodOutcome(diagnostics, "unmodeled method call") when next >= sites.len()
           let site = sites[next]
@@ -5074,7 +5076,8 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     return ExprOutcome(reason: "", diagnostics: [@checked.diagnostics, @yes.diagnostics, @no.diagnostics], type: make_union(parts))
   }
   if let .Sequence(_, right) = expression { return entry_expression(view, right, span, depth + 1) }
-  if let .ReadName(name) = expression {
+  if let .ReadName(name_raw) = expression {
+    let name = model.plain_name(name_raw)
     return expr_type(.NamedType(["undefined"], [])) when name == "undefined"
     if let Ok(local) = view.locals.get(name) {
       guard let instance = local.instance else { return ExprOutcome(reason: "", diagnostics: [], type: local.type) }
@@ -5266,7 +5269,7 @@ pure entry_expression(view: EntryEnv, expression: model.ValueExpression, span: m
     return ExprOutcome(reason: accessed.reason, at: accessed.at, diagnostics: [@receiver.diagnostics, @accessed.diagnostics], type: accessed.type, instance: accessed.instance, types: carried)
   }
   if let .Apply(callee, arguments) = expression {
-    if let .ReadName(name) = callee { return entry_named_call(view, name, arguments, span, depth + 1) }
+    if let .ReadName(name_raw) = callee { let name = model.plain_name(name_raw); return entry_named_call(view, name, arguments, span, depth + 1) }
     if let .OptionalAccess(_, _) = callee { return entry_optional_call(view, callee, arguments, span, depth + 1) }
     if let .PropertyAccess(receiver_expression, member) = callee {
       let receiver = entry_expression(view, receiver_expression, span, depth + 1)
@@ -6014,7 +6017,8 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
     # A compound assignment combines the target's current type with the right side, so numeric and string targets keep their type.
     let combine = if operator == .AddAssign { model.Add } else { model.Subtract }
     var current: model.SignatureType? = null
-    if let .ReadName(name) = left {
+    if let .ReadName(name_raw) = left {
+      let name = model.plain_name(name_raw)
       if let Ok(local) = view.locals.get(name) { current = local.type }
     } else if let .PropertyAccess(inner, member) = left {
       let receiver = entry_expression(view, inner, span, depth + 1)
@@ -6037,7 +6041,8 @@ pure entry_assignment(view: EntryEnv, left: model.ValueExpression, operator: mod
     guard let result = computed else { return ExprOutcome(reason: "entry expression", at: span, diagnostics: outcome.diagnostics) }
     return ExprOutcome(reason: "", diagnostics: outcome.diagnostics, type: result)
   }
-  if let .ReadName(name) = left {
+  if let .ReadName(name_raw) = left {
+    let name = model.plain_name(name_raw)
     guard let current = view.locals.get(name) else { return ExprOutcome(reason: f"unknown value '{name}'", at: span, diagnostics: outcome.diagnostics) }
     var assigned = known
     var ok = declared_compare(view, assigned, current.type)
@@ -6236,7 +6241,8 @@ pure ambient_object_type(shape: AmbientCallableSet) -> model.SignatureType {
 }
 
 pure entry_construct(view: EntryEnv, callee: model.ValueExpression, arguments: List[model.ValueExpression]?, span: model.Span, depth: Int) -> ExprOutcome {
-  if let .ReadName(name) = callee {
+  if let .ReadName(name_raw) = callee {
+    let name = model.plain_name(name_raw)
     if let Ok(local) = view.locals.get(name) {
       if let .ConstructorType(type_parameters, parameters, result, _) = local.type {
         return ExprOutcome(reason: "entry expression", at: span, diagnostics: []) unless type_parameters.is_empty()
@@ -6552,7 +6558,7 @@ pure entry_named_call(view: EntryEnv, name: Str, arguments: List[model.ValueExpr
 
 # The first identifier an expression mentions, used to locate a body statement in the source text.
 pure expression_anchor(expression: model.ValueExpression) -> Str {
-  if let .ReadName(name) = expression { return name }
+  if let .ReadName(name_raw) = expression { let name = model.plain_name(name_raw); return name }
   if let .Apply(callee, _) = expression { return expression_anchor(callee) }
   if let .OptionalCall(callee, _) = expression { return expression_anchor(callee) }
   if let .PropertyAccess(inner, _) = expression { return expression_anchor(inner) }
@@ -6581,11 +6587,11 @@ pure statement_anchor(statement: model.FunctionStatement) -> Str {
   if let .Evaluate(expression) = statement { return expression_anchor(expression) }
   if let .Declaration(_, declarators) = statement {
     for declarator in declarators {
-      if let .NamePattern(name) = declarator.target { return name }
+      if let .NamePattern(name_raw) = declarator.target { let name = model.plain_name(name_raw); return name }
     }
     return ""
   }
-  if let .Reassign(name, _) = statement { return name }
+  if let .Reassign(name, _) = statement { return model.plain_name(name) }
   if let .LocalFunction(function) = statement { return function.name }
   if let .ReturnValue(expression) = statement { return expression_anchor(expression) }
   if let .ThrowValue(expression) = statement { return expression_anchor(expression) }
@@ -6598,7 +6604,7 @@ pure statement_anchor(statement: model.FunctionStatement) -> Str {
     if let start = init {
       if let .InitDeclaration(_, declarators) = start {
         for declarator in declarators {
-          if let .NamePattern(name) = declarator.target { return name }
+          if let .NamePattern(name_raw) = declarator.target { let name = model.plain_name(name_raw); return name }
         }
         return ""
       }
@@ -6674,7 +6680,8 @@ pure object_without_members(source: model.SignatureType, names: List[Str]) -> mo
 # Bind the names a destructuring pattern declares from the pattern's annotation type: object properties read their declared member type, array elements their element type.
 pure bind_pattern(view: EntryEnv, locals0: Map[LocalBinding], pattern: model.Pattern, annotation: model.SignatureType?, span: model.Span, depth: Int) -> BindingOutcome {
   return BindingOutcome(reason: "nested pattern", at: span, locals: locals0, diagnostics: []) when depth > 16
-  if let .NamePattern(name) = pattern {
+  if let .NamePattern(name_raw) = pattern {
+    let name = model.plain_name(name_raw)
     var locals = locals0
     if name != "" and name not in locals {
       var target: model.SignatureType = .NamedType(["any"], [])
@@ -6975,7 +6982,8 @@ pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: mode
     for i in range(elements.len()) {
       let element = elements[i]
       guard let target = element.target else { continue }
-      if let .NamePattern(name) = target {
+      if let .NamePattern(name_raw) = target {
+        let name = model.plain_name(name_raw)
         locals[name] = LocalBinding(destructured_type(source, i))
       } else {
         return BodyOutcome(reason: "entry declaration", at: span, diagnostics: outcome.diagnostics, env: view)
@@ -6984,7 +6992,7 @@ pure entry_declarator(view: EntryEnv, kind: model.VariableKind, declarator: mode
     return BodyOutcome(reason: "", diagnostics: outcome.diagnostics, env: with_locals(view, locals))
   }
   var name = ""
-  if let .NamePattern(written) = declarator.target { name = written }
+  if let .NamePattern(written_raw) = declarator.target { let written = model.plain_name(written_raw); name = written }
   if name == "" { return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view) }
     if let written = declarator.annotation {
       guard annotation_problem(written, view.scope, 0) == null else {
@@ -7108,13 +7116,15 @@ pure entry_loop_target(view: EntryEnv, target: model.ForEachTarget, item: model.
   if let .Declared(_, declarators) = target {
     var locals = view.locals
     for declarator in declarators {
-      if let .NamePattern(name) = declarator.target {
+      if let .NamePattern(name_raw) = declarator.target {
+        let name = model.plain_name(name_raw)
         locals[name] = LocalBinding(item)
       } else if let .ArrayPattern(elements, _) = declarator.target {
         for i in range(elements.len()) {
           let element = elements[i]
           if let inner = element.target {
-            if let .NamePattern(name) = inner {
+            if let .NamePattern(name_raw) = inner {
+              let name = model.plain_name(name_raw)
               locals[name] = LocalBinding(destructured_type(item, i))
             } else {
               return BodyOutcome(reason: "entry declaration", at: span, diagnostics: [], env: view)
@@ -7232,7 +7242,8 @@ pure instance_object_members(instance: InterfaceInstance, depth: Int) -> List[mo
 # Narrow a local variable or one of its object properties after a guard condition; exclude removes the guarded kind instead of selecting it.
 pure narrow_target(view: EntryEnv, locals: Map[LocalBinding], target: model.ValueExpression, kind: Str, exclude = false) -> Map[LocalBinding] {
   if let .ParenthesizedValue(inner) = target { return narrow_target(view, locals, inner, kind, exclude:) }
-  if let .ReadName(name) = target {
+  if let .ReadName(name_raw) = target {
+    let name = model.plain_name(name_raw)
     if let Ok(local) = locals.get(name) {
       var next = locals
       let narrowed = if exclude { excluded_like(kind, local.type) } else { narrowed_like(kind, local.type) }
@@ -7242,7 +7253,8 @@ pure narrow_target(view: EntryEnv, locals: Map[LocalBinding], target: model.Valu
     return locals
   }
   if let .PropertyAccess(inner, member) = target {
-    if let .ReadName(name) = inner {
+    if let .ReadName(name_raw) = inner {
+      let name = model.plain_name(name_raw)
       if let Ok(local) = locals.get(name) {
         var local_type = normalize_object_type(interface_object_value(local.type, view.entry_types, 0) ?? local.type)
         if !(local_type is .ObjectType(_)) and local.type is .NamedType(_, _) {
@@ -7348,7 +7360,8 @@ pure narrowed_switch_clause(view: EntryEnv, subject: model.ValueExpression, test
   if let .Scalar(.StringLiteral(raw)) = test { wanted = .StringLiteral(raw) }
   if let .Scalar(.NumberLiteral(raw)) = test { wanted = .NumberLiteral(raw) }
   guard let literal = wanted else { return null }
-  if let .ReadName(name) = subject {
+  if let .ReadName(name_raw) = subject {
+    let name = model.plain_name(name_raw)
     if let Ok(local) = view.locals.get(name) {
       if let .UnionType(parts) = expand_annotation(view, local.type) {
         let kept = [part for part in parts if switch_literal_matches(part, literal)]
@@ -7362,7 +7375,8 @@ pure narrowed_switch_clause(view: EntryEnv, subject: model.ValueExpression, test
     return null
   }
   if let .PropertyAccess(inner, member) = subject {
-    if let .ReadName(name) = inner {
+    if let .ReadName(name_raw) = inner {
+      let name = model.plain_name(name_raw)
       if let Ok(local) = view.locals.get(name) {
         if let .UnionType(parts) = expand_annotation(view, local.type) {
           let kept = [part for part in parts if switch_member_matches(view, part, member, literal)]
@@ -7384,7 +7398,8 @@ pure narrow_discriminant(view: EntryEnv, locals: Map[LocalBinding], left: model.
   var member_name = ""
   var wanted: model.LiteralType? = null
   if let .PropertyAccess(inner, member) = left {
-    if let .ReadName(name) = inner {
+    if let .ReadName(name_raw) = inner {
+      let name = model.plain_name(name_raw)
       bound_name = name
       member_name = member
       if let .Scalar(.StringLiteral(raw)) = right { wanted = .StringLiteral(raw) }
@@ -7393,7 +7408,8 @@ pure narrow_discriminant(view: EntryEnv, locals: Map[LocalBinding], left: model.
   }
   if wanted == null {
     if let .PropertyAccess(inner, member) = right {
-      if let .ReadName(name) = inner {
+      if let .ReadName(name_raw) = inner {
+        let name = model.plain_name(name_raw)
         bound_name = name
         member_name = member
         if let .Scalar(.StringLiteral(raw)) = left { wanted = .StringLiteral(raw) }
@@ -7516,7 +7532,8 @@ pure entry_statement(view: EntryEnv, statement: model.FunctionStatement, span: m
     }
     return BodyOutcome(reason: "", diagnostics:, env: state)
   }
-  if let .Reassign(name, expression) = statement {
+  if let .Reassign(name_raw, expression) = statement {
+    let name = model.plain_name(name_raw)
     guard let current = view.locals.get(name) else { return BodyOutcome(reason: "entry assignment", at: span, diagnostics: [], env: view) }
     let outcome = entry_expression(view, expression, span, depth + 1)
     if outcome.reason != "" { return BodyOutcome(reason: outcome.reason, at: outcome.at, diagnostics: outcome.diagnostics, env: view) }
@@ -7674,7 +7691,8 @@ pure entry_local_class(view: EntryEnv, name: Str, implementation: model.ClassImp
   var members: List[model.InterfaceMember] = []
   var base_parameters: List[model.Parameter] = []
   if let base = implementation.base {
-    if let .ReadName(base_name) = base {
+    if let .ReadName(base_name_raw) = base {
+      let base_name = model.plain_name(base_name_raw)
       if error_constructor(base_name) and environment.value_known(view.env, base_name) {
         if let .ObjectType(items) = error_instance_type() { members = items }
         base_parameters = [model.Parameter("message", .OptionalParameter, .NamedType(["string"], []))]
@@ -7930,7 +7948,7 @@ pure entry_try(view: EntryEnv, try_suite: model.Suite, catch_clause: model.Catch
   if let clause = catch_clause {
     var locals = view.locals
     if let binding = clause.binding {
-      if let .NamePattern(name) = binding { locals[name] = LocalBinding(.NamedType(["any"], [])) }
+      if let .NamePattern(name_raw) = binding { let name = model.plain_name(name_raw); locals[name] = LocalBinding(.NamedType(["any"], [])) }
     }
     let caught = entry_suite(with_locals(view, locals), clause.body, span, depth + 1)
     diagnostics = [@diagnostics, @caught.diagnostics]
@@ -8830,7 +8848,7 @@ pure library_value_names(library: model.Parsed) -> List[Str] {
       }
       if let .ModuleStatement(_, .Declaration(_, declarators)) = stmt.kind {
         for declarator in declarators {
-          if let .NamePattern(name) = declarator.target { yield name }
+          if let .NamePattern(name_raw) = declarator.target { let name = model.plain_name(name_raw); yield name }
         }
         continue
       }
@@ -9085,7 +9103,8 @@ pure argument_list_problem(arguments: List[model.ValueExpression], values: List[
 
 pure value_problem(expression: model.ValueExpression, values: List[Str], scope: ModelScope, depth: Int) -> Str? {
   return "deep expression" when depth > 64
-  if let .ReadName(name) = expression {
+  if let .ReadName(name_raw) = expression {
+    let name = model.plain_name(name_raw)
     return null when value_known(name, values, scope.env)
     return f"unknown value '{name}'"
   }
@@ -9193,7 +9212,7 @@ pure function_value_problem(function: model.FunctionValue, values: List[Str], sc
 
 # The names a binding pattern binds, in source order.
 pure pattern_values(pattern: model.Pattern) -> List[Str] {
-  if let .NamePattern(name) = pattern { return [name] }
+  if let .NamePattern(name_raw) = pattern { let name = model.plain_name(name_raw); return [name] }
   if let .ArrayPattern(elements, _) = pattern {
     return collect {
       for element in elements {
@@ -9284,7 +9303,8 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
           if let reason = annotation_problem(annotation, scope, 0) { return reason }
         }
         if let initializer = declarator.initializer {
-          if let .NamePattern(name) = declarator.target {
+          if let .NamePattern(name_raw) = declarator.target {
+            let name = model.plain_name(name_raw)
             if function_initializer(initializer) and name not in values { values += [name] }
           }
           if let reason = value_problem(initializer, values, scope, depth + 1) { return reason }
@@ -9309,7 +9329,8 @@ pure suite_problem(suite: model.Suite, values0: List[Str], scope0: ModelScope, d
       if let reason = value_problem(expression, values, scope, depth + 1) { return reason }
       continue
     }
-    if let .Reassign(name, expression) = statement {
+    if let .Reassign(name_raw, expression) = statement {
+      let name = model.plain_name(name_raw)
       guard value_known(name, values, scope.env) else { return f"unknown value '{name}'" }
       if let reason = value_problem(expression, values, scope, depth + 1) { return reason }
       continue
@@ -9651,7 +9672,7 @@ pure extra_unreported(bound: List[model.Diagnostic], diagnostics: List[model.Dia
 
 pure initializer_unresolved(initializer: model.ValueExpression?, unresolved: List[Str]) -> Bool {
   if let given = initializer {
-    if let .ReadName(name) = given { return name in unresolved }
+    if let .ReadName(name_raw) = given { let name = model.plain_name(name_raw); return name in unresolved }
   }
   false
 }
@@ -9668,7 +9689,8 @@ pure resolve_declaration(
   if let .ModuleStatement(_, inner) = stmt.kind {
     if let .Declaration(_, declarators) = inner {
       if declarators.len() == 1 {
-        if let .NamePattern(_) = declarators[0].target {
+        if let .NamePattern(__raw) = declarators[0].target {
+          let _ = model.plain_name(__raw)
           let decl = declarators[0]
           var safe = true
           let unresolved_use = initializer_unresolved(decl.initializer, unresolved)
@@ -9686,7 +9708,8 @@ pure resolve_declaration(
               } else { safe = false }
             }
             if let initializer = decl.initializer {
-              if let .ReadName(name) = initializer {
+              if let .ReadName(name_raw) = initializer {
+                let name = model.plain_name(name_raw)
                 if name not in unresolved {
                   if name not in value_candidates {
                     if let at = name_token(text, stmt.span, stmt.name, name, true) {
@@ -9995,7 +10018,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
           let scope = ModelScope(names: modeled, interfaces:, aliases:, parameters: [], values: module_values, env: global_env)
           for declarator in declarators {
             var exported_name = ""
-            if let .NamePattern(name) = declarator.target {
+            if let .NamePattern(name_raw) = declarator.target {
+              let name = model.plain_name(name_raw)
               exported_name = name
             } else {
               return unsupported(library.source.id, stmt.span, "Unsupported exported variable: binding pattern")
@@ -10560,7 +10584,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         handlers:, locals: pre_locals, ambient_values:, ambient_typed:, classes: ambient_classes, env: global_env, declarations:, no_implicit_any:,
       )
       for declarator in declarators {
-        if let .NamePattern(name) = declarator.target {
+        if let .NamePattern(name_raw) = declarator.target {
+          let name = model.plain_name(name_raw)
           if let annotation = declarator.annotation {
             pre_locals[name] = LocalBinding(expand_annotation(pre, annotation))
             pre = with_locals(pre, pre_locals)
@@ -10938,9 +10963,11 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if declarators.len() == 1 {
           let declarator = declarators[0]
           if declarator.annotation == null {
-            if let .NamePattern(_) = declarator.target {
+            if let .NamePattern(__raw) = declarator.target {
+              let _ = model.plain_name(__raw)
               if let initializer = declarator.initializer {
-                if let .Apply(.ReadName(callee), call_arguments) = initializer {
+                if let .Apply(.ReadName(callee_raw), call_arguments) = initializer {
+                  let callee = model.plain_name(callee_raw)
                   if let Ok(specifier) = default_functions.get(callee) {
                     let linked_name = linked_target(entry_links, specifier)
                     let members = exports.get(linked_name) ?? {}
@@ -10974,7 +11001,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
         if declarators.len() == 1 {
           let declarator = declarators[0]
           if declarator.annotation == null {
-            if let .NamePattern(_) = declarator.target {
+            if let .NamePattern(__raw) = declarator.target {
+              let _ = model.plain_name(__raw)
               if let initializer = declarator.initializer {
                 if let .FunctionExpression(function) = initializer {
                   if function.type_parameters.is_empty() and !function.asynchronous {
@@ -10989,7 +11017,8 @@ pure evaluate(entry: model.Parsed, linked: LinkedModules, ambients: List[model.P
                     }
                     continue
                   }
-                } else if let .Apply(.ReadName(callee), call_arguments) = initializer {
+                } else if let .Apply(.ReadName(callee_raw), call_arguments) = initializer {
+                  let callee = model.plain_name(callee_raw)
                   if let Ok(handler) = handlers.get(callee) {
                     let call = entry_handler_call(file, entry, stmt, callee, call_arguments, handler, entry_types)
                     return unsupported(file, span, call.reason) when call.reason != ""

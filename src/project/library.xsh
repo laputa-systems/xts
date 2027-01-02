@@ -2,13 +2,14 @@
 use src.build.minify as minifier
 use src.core.model
 use src.emit.printer
+use src.emit.sourcemap
 use src.parser.parser
 use src.project.exports
 use src.project.linking
 use src.resolve.resolver
 
-## A transpiled source: its project-relative name without the extension, and its emit.
-export type Emitted = {name: Str, output: printer.Output}
+## A transpiled source: its project-relative name without the extension, its emit, and the project-relative source names its map indexes (one, or each linked module).
+export type Emitted = {name: Str, output: printer.Output, sources: List[Str]}
 
 ## Failed operations publish no output.
 export type Outcome = {diagnostics: List[model.Diagnostic], units: List[Emitted]}
@@ -55,7 +56,8 @@ pure emitted(project: exports.Project, names: List[Str], rewrite: Bool, minify =
       return unsupported(parsed.source.id, "Unsupported emission") when result is Err(_)
       guard let plain = result else { return unsupported(parsed.source.id, "Unsupported emission") }
       let output = if minify { printer.Output(code: minifier.minify(plain.code), mappings: "") } else { plain }
-      yield Emitted(name: name.byte_slice(0, name.byte_len() - 3), output:)
+      let sources: List[Str] = if minify { [] } else { [name] }
+      yield Emitted(name.byte_slice(0, name.byte_len() - 3), output, sources)
     }
   }
   Outcome(diagnostics: [], units:)
@@ -72,8 +74,9 @@ export pure bundle(project: exports.Project, entry: Str, format: linking.Format,
   }
   let linked = linking.link(project, entry, format, base)
   return failed(linked.diagnostics) unless linked.diagnostics.is_empty()
-  let code = if minify { minifier.minify(linked.code) } else { linked.code }
-  Outcome(diagnostics: [], units: [Emitted(entry.byte_slice(0, entry.byte_len() - 3), printer.Output(code:, mappings: ""))])
+  let output = if minify { printer.Output(code: minifier.minify(linked.code), mappings: "") } else { printer.Output(code: linked.code, mappings: linked.mappings) }
+  let sources: List[Str] = if minify { [] } else { linked.sources }
+  Outcome(diagnostics: [], units: [Emitted(entry.byte_slice(0, entry.byte_len() - 3), output, sources)])
 }
 
 ## The entry and every project source its relative specifiers name, read from root and parsed once. The entry has file slot 0. A relative specifier that names an existing .js or .wasm file, such as a generated module, is listed as a file outside the sources. A specifier that names no readable file is left out for the linker to report.
@@ -104,19 +107,41 @@ export proc reachable(root: Path, entry: Str) [fs, error] -> Result[exports.Proj
   Ok(exports.Project(sources:, outside:))
 }
 
-## Write each emit to OUT/NAME.js and report how many files were written.
-export proc write_units(out: Path, units: List[Emitted]) [fs, error] -> Result[Int, Error] {
+## Write each emit to OUT/NAME.js beside its NAME.js.map and report how many units were written. The JavaScript ends with a sourceMappingURL trailer naming the map, whose version-3 sources are relative to the map's directory as tsc writes them.
+export proc write_units(out: Path, units: List[Emitted], root: Path) [fs, error] -> Result[Int, Error] {
+  let origin = path.absolute(root)?
+  let base = path.absolute(out)?
   for item in units {
-    fp"{out}/{item.name}".parent().mkdir()
-    fp"{out}/{item.name}.js".write(item.output.code)
+    let target = fp"{base}/{item.name}.js"
+    target.parent().mkdir()
+    if item.sources.is_empty() {
+      target.write(item.output.code)
+    } else {
+      let file = target.basename()
+      let sources = [sourcemap.relative(f"{target.parent()}", f"{origin}/{source}") for source in item.sources]
+      let map = sourcemap.document(file:, sources:, mappings: item.output.mappings)?
+      target.write(item.output.code + "\n" + sourcemap.trailer(file))
+      fp"{target}.map".write(map)
+    }
   }
   Ok(units.len())
 }
 
-## Write the one bundled entry to its target path.
-export proc write_bundle(target: Path, outcome: Outcome) [fs, error] -> Result[Int, Error] {
+## Write the one bundled entry to its target path beside its .map and report one bundle, with the same trailer and relative sources as write_units.
+export proc write_bundle(target: Path, outcome: Outcome, root: Path) [fs, error] -> Result[Int, Error] {
   target.parent().mkdir()
-  target.write(outcome.units[0].output.code)
+  let origin = path.absolute(root)?
+  let absolute = path.absolute(target)?
+  let unit = outcome.units[0]
+  if unit.sources.is_empty() {
+    target.write(unit.output.code)
+  } else {
+    let file = absolute.basename()
+    let sources = [sourcemap.relative(f"{absolute.parent()}", f"{origin}/{source}") for source in unit.sources]
+    let map = sourcemap.document(file:, sources:, mappings: unit.output.mappings)?
+    target.write(unit.output.code + "\n" + sourcemap.trailer(file))
+    fp"{absolute}.map".write(map)
+  }
   Ok(1)
 }
 

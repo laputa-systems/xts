@@ -3,6 +3,8 @@ use src.project.library
 use src.project.linking
 use src.resolve.resolver
 
+type MapFile = {version: Int, file: Str, sources: List[Str], names: List[Str], mappings: Str}
+
 const files: Map[Str] = {
   "src/index.ts": "export default function mitt(all?: Map<string, number>): void { all = all || new Map(); }",
   "test/index_test.ts": "import mitt from '..';\nimport { spy } from 'sinon';\nconst a = spy();\nmitt(new Map());\na.calledOnce;",
@@ -97,13 +99,22 @@ for names in [["src/index.d.ts"], ["src/index.js"], ["missing.ts"]] {
 p".work/tmp".mkdir()
 let workspace = fs.tempdir_in(p".work/tmp")?
 let out = workspace.host_path()?
-let written = library.write_units(out, both.units)?
+let written = library.write_units(out, both.units, out)?
 assert written == 2
-assert fp"{out}/src/index.js".read_text()? == both.units[0].output.code
-assert fp"{out}/test/index_test.js".read_text()? == both.units[1].output.code
+assert fp"{out}/src/index.js".read_text()? == both.units[0].output.code + "\n//# sourceMappingURL=index.js.map"
+assert fp"{out}/test/index_test.js".read_text()? == both.units[1].output.code + "\n//# sourceMappingURL=index_test.js.map"
+let index_map = json.decode(fp"{out}/src/index.js.map".read_text()?)?.require(MapFile)?
+assert index_map.version == 3 and index_map.file == "index.js" and index_map.sources == ["index.ts"]
+assert index_map.names == [] and index_map.mappings == both.units[0].output.mappings
+let test_map = json.decode(fp"{out}/test/index_test.js.map".read_text()?)?.require(MapFile)?
+assert test_map.file == "index_test.js" and test_map.sources == ["index_test.ts"]
+assert test_map.mappings == both.units[1].output.mappings
 let target = fp"{out}/dist/mitt.mjs"
-assert library.write_bundle(target, alone)? == 1
-assert target.read_text()? == both.units[0].output.code
+assert library.write_bundle(target, alone, out)? == 1
+assert target.read_text()? == both.units[0].output.code + "\n//# sourceMappingURL=mitt.mjs.map"
+let bundle_map = json.decode(fp"{out}/dist/mitt.mjs.map".read_text()?)?.require(MapFile)?
+assert bundle_map.version == 3 and bundle_map.file == "mitt.mjs" and bundle_map.sources == ["../src/index.ts"]
+assert bundle_map.names == [] and bundle_map.mappings == alone.units[0].output.mappings
 workspace.close()
 
 let generated = fs.tempdir_in(p".work/tmp")?

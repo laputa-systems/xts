@@ -185,7 +185,7 @@ pure declare_item(scope: Scope, item: model.FunctionStatement, later: List[Str],
       if let .NamePattern(name) = declarator.target {
         guard let initial = declarator.initializer else { continue }
         let found = constants.fold(initial, next.known)
-        if declarator.annotation == null and found != constants.unfolded { next.known[name] = found }
+        if declarator.annotation == null and found != constants.unfolded { next.known[model.plain_name(name)] = found }
       }
     }
   } else if let .NamespaceDeclaration(name, members, _) = item {
@@ -259,7 +259,7 @@ pure operand(source: model.ValueExpression, scope: Scope) -> model.ValueExpressi
 }
 
 pure value(source: model.ValueExpression, scope: Scope) -> model.ValueExpression {
-  if let .ReadName(name) = source { return if name in scope.spaces { member_of(scope.spaces[name], name) } else { source } }
+  if let .ReadName(name) = source { let key = model.plain_name(name); return if key in scope.spaces { member_of(scope.spaces[key], name) } else { source } }
   if !scope.inlined.is_empty() {
     let path = constants.dotted(source)
     if path in scope.known and [owner for owner in scope.inlined if path.starts_with(owner + ".")] != [] {
@@ -508,7 +508,7 @@ pure inlined_names(statements: List[model.FunctionStatement], scope: Scope) -> L
 pure statement(source: model.FunctionStatement, scope: Scope) -> model.FunctionStatement {
   return source when idle(scope)
   match source {
-    model.Reassign(target, right) => if target in scope.spaces { .Evaluate(assign(member_of(scope.spaces[target], target), value(right, scope))) } else { .Reassign(target, value(right, scope)) }
+    model.Reassign(target, right) => if model.plain_name(target) in scope.spaces { .Evaluate(assign(member_of(scope.spaces[model.plain_name(target)], target), value(right, scope))) } else { .Reassign(target, value(right, scope)) }
     model.Evaluate(result) => .Evaluate(value(result, scope))
     model.ReturnValue(result) => .ReturnValue(value(result, scope))
     model.ThrowValue(result) => .ThrowValue(value(result, scope))
