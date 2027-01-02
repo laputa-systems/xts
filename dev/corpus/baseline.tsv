@@ -7684,9 +7684,11 @@ pass	emit	compiler/requireOfJsonFileNonRelativeWithoutExtensionResolvesToTs.ts#s
 pass	emit	compiler/requireOfJsonFileNonRelativeWithoutExtensionResolvesToTs.ts#src/projects/file1.ts
 pass	emit	compiler/requireOfJsonFileTypes.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithAlwaysStrictWithoutErrors.ts#file1.ts
+pass	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithDeclaration.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithEmptyObject.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithEmptyObjectWithErrors.ts#file1.ts
+pass	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithModuleEmitNone.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithModuleEmitUndefined.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithModuleNodeResolutionEmitEs2015.ts#file1.ts
@@ -7704,6 +7706,7 @@ pass	emit	compiler/requireOfJsonFileWithoutExtension.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithoutExtensionResolvesToTs.ts#c.ts
 pass	emit	compiler/requireOfJsonFileWithoutExtensionResolvesToTs.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithoutOutDir.ts#file1.ts
+pass	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
 pass	emit	compiler/requireOfJsonFileWithoutResolveJsonModuleAndPathMapping.ts#a.ts
 pass	emit	compiler/requireOfJsonFile_PathMapping.ts#a.ts
 pass	emit	compiler/requireTypesOnly.ts#t.ts
@@ -17563,9 +17566,6 @@ pass	syntax	conformance/types/thisType/thisTypeInFunctionsNegative.ts#thisTypeIn
 pass	syntax	conformance/types/typeAliases/reservedNamesInAliases.ts#reservedNamesInAliases.ts
 pass	syntax	conformance/types/typeParameters/typeArgumentLists/instantiationExpressionErrors.ts#instantiationExpressionErrors.ts
 pass	syntax	conformance/types/typeParameters/typeParameterLists/varianceAnnotationsWithCircularlyReferencesError.ts#varianceAnnotationsWithCircularlyReferencesError.ts
-reference-failure	emit	compiler/requireOfJsonFileWithComputedPropertyName.ts#file1.ts
-reference-failure	emit	compiler/requireOfJsonFileWithErrors.ts#file1.ts
-reference-failure	emit	compiler/requireOfJsonFileWithoutResolveJsonModule.ts#file1.ts
 rejected	emit	compiler/withStatementCommonJsEmit.ts#withStatementCommonJsEmit.cts
 unsupported	emit	compiler/binderBinaryExpressionStress.ts#binderBinaryExpressionStress.ts
 unsupported	grammar	conformance/decorators/missingDecoratorType.ts#b.ts
