@@ -96,7 +96,8 @@ pure statement_declarations(statements: List[model.Statement], outer: Scope) -> 
       }
       if let .Declaration(_, declarators) = inner {
         for declarator in declarators {
-          if let .NamePattern(name) = declarator.target {
+          if let .NamePattern(name_raw) = declarator.target {
+            let name = model.plain_name(name_raw)
             if let annotation = declarator.annotation { values[name] = annotation }
             if let initializer = declarator.initializer {
               if let .FunctionExpression(function) = initializer { callables[name] = function_callable(function) }
@@ -125,7 +126,8 @@ pure namespace_declarations(members: List[model.NamespaceMember], outer: Scope) 
     }
     if let .Declaration(_, declarators) = member.statement {
       for declarator in declarators {
-        if let .NamePattern(name) = declarator.target {
+        if let .NamePattern(name_raw) = declarator.target {
+          let name = model.plain_name(name_raw)
           if let annotation = declarator.annotation { values[name] = annotation }
           if let initializer = declarator.initializer {
             if let .FunctionExpression(function) = initializer { callables[name] = function_callable(function) }
@@ -188,14 +190,16 @@ pure resolve_expression(expression: model.ValueExpression, scope: Scope, depth: 
   return null when depth > 8
   if let .ParenthesizedValue(inner) = expression { return resolve_expression(inner, scope, depth + 1) }
   if let .FunctionExpression(function) = expression { return function_callable(function) }
-  if let .ReadName(name) = expression { return resolve_name(name, scope, depth) }
+  if let .ReadName(name_raw) = expression { let name = model.plain_name(name_raw); return resolve_name(name, scope, depth) }
   if let .PropertyAccess(target, member) = expression {
-    if let .ReadName(name) = target {
+    if let .ReadName(name_raw) = target {
+      let name = model.plain_name(name_raw)
       if let Ok(found) = scope.qualified.get(name + "." + member) { return found }
     }
   }
   if let .Apply(callee, _) = expression {
-    if let .ReadName(name) = callee {
+    if let .ReadName(name_raw) = callee {
+      let name = model.plain_name(name_raw)
       if let found = resolve_name(name, scope, depth) {
         if let result = found.result { return resolve_type(result, scope, depth + 1) }
         if let returned = found.returned { return resolve_expression(returned, scope, depth + 1) }
@@ -415,12 +419,14 @@ pure known_non_callable(t: model.SignatureType, scope: Scope, depth: Int) -> Boo
 pure not_callable_expression(expression: model.ValueExpression, scope: Scope, depth: Int) -> Bool {
   return false when depth > 8
   if let .ParenthesizedValue(inner) = expression { return not_callable_expression(inner, scope, depth + 1) }
-  if let .ReadName(name) = expression {
+  if let .ReadName(name_raw) = expression {
+    let name = model.plain_name(name_raw)
     if let Ok(annotation) = scope.values.get(name) { return known_non_callable(annotation, scope, 0) }
     return false
   }
   if let .Apply(callee, _) = expression {
-    if let .ReadName(name) = callee {
+    if let .ReadName(name_raw) = callee {
+      let name = model.plain_name(name_raw)
       if let found = resolve_name(name, scope, depth) {
         guard let result = found.result else { return false }
         return known_non_callable(result, scope, 0)

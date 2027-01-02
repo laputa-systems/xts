@@ -302,7 +302,8 @@ pure default_target(project: exports.Project, file: model.Parsed, stmt: model.St
   let none = Target(module: name, local: "", written: false, stable: false, checked: false)
   if let .ExportDefault(expression) = stmt.kind {
     return Chosen(Target(module: name, local: "default", written: true, stable: false, checked: false), "") when entry
-    if let .ReadName(local) = expression {
+    if let .ReadName(local_raw) = expression {
+      let local = model.plain_name(local_raw)
       return Chosen(rewritten(bound[local]), "") when local in bound and proven(project, bound[local])
       let reuse = Target(module: name, local:, written: false, stable: (kinds.get(local) ?? "") == "const", checked: (kinds.get(local) ?? "") == "callable")
       return Chosen(reuse, "") when local in printer.declared_names(file) and proven(project, reuse)

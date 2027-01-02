@@ -61,7 +61,7 @@ export pure expression_names(value: model.ValueExpression) -> List[Str] {
     model.JsxElement(tag, attributes, children) => jsx_names(tag, attributes, children, false)
     model.JsxSelfClosing(tag, attributes) => jsx_names(tag, attributes, [], false)
     model.JsxFragment(children) => jsx_names("", [], children, true)
-    model.ReadName(name) => [name]
+    model.ReadName(name) => [model.plain_name(name)]
     model.AsExpression(inner, _) => expression_names(inner)
     model.Negate(input) => expression_names(input)
     model.TypeOfValue(input) => expression_names(input)
@@ -227,7 +227,7 @@ pure block_declared_inner(statement: model.FunctionStatement) -> List[Str] {
 
 pure block_referenced_inner(statement: model.FunctionStatement) -> List[Str] {
   match statement {
-    model.Reassign(target, right) => [target, @expression_names(right)]
+    model.Reassign(target, right) => [model.plain_name(target), @expression_names(right)]
     model.NamespaceDeclaration(_, members, _) => block_names([member.statement for member in members])
     model.EntityImport(_, path) => [path[0]]
     model.Conditional(condition, nested) => [@expression_names(condition), @block_names(nested.statements)]
@@ -362,7 +362,7 @@ export pure block_names(body: List[model.FunctionStatement]) -> List[Str] {
         referenced += block_names([member.statement for member in members])
       }
       model.Reassign(target, right) => {
-        referenced += [target]
+        referenced += [model.plain_name(target)]
         referenced += expression_names(right)
       }
       model.Conditional(condition, nested) => {
