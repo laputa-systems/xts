@@ -2,11 +2,11 @@ type Edit = {name: Str, file: Str, page: Str, from: Str, to: Str}
 type Marker = {page: Str, text: Str}
 
 const assets_dir = "repomod/dependencies/assets"
-const scripts = ["app", "search", "weight", "atlas"]
-const pages = ["index.html", "repositories.html", "outdated.html", "world.html", "packages.html", "weight.html", "explore.html", "lines.html"]
+const scripts = ["app", "search", "weight", "atlas", "lines", "stack"]
+const pages = ["index.html", "repositories.html", "outdated.html", "world.html", "packages.html", "weight.html", "explore.html", "lines.html", "stack.html"]
 const markers = [
   Marker(page: "index.html", text: "searchDeps \"serde\" 8 "),
-  Marker(page: "index.html", text: "copied [\"fleet/repomod fix --rule"),
+  Marker(page: "outdated.html", text: "copied [\"fleet/repomod fix --rule"),
   Marker(page: "repositories.html", text: "effect scroll"),
   Marker(page: "world.html", text: "table more"),
   Marker(page: "world.html", text: "hash #ecosystem-"),
@@ -15,11 +15,16 @@ const markers = [
   Marker(page: "weight.html", text: "hash #repo=laputa-systems/xsh"),
   Marker(page: "explore.html", text: "sigma new nodes 192 edges 10"),
   Marker(page: "explore.html", text: "reducers atlas inner click p0 "),
+  Marker(page: "lines.html", text: "closure server dom"),
+  Marker(page: "lines.html", text: "hash \"#closure=fleet\" dom"),
+  Marker(page: "stack.html", text: "chip click laputa-systems/xsh dom"),
+  Marker(page: "stack.html", text: "tie foundation dom"),
+  Marker(page: "stack.html", text: "hash \"#repo=joshuarli/ctrs\" dom"),
 ]
 const edits = [
   Edit(name: "the row after j", file: "app.js", page: "repositories.html", from: "Math.min(rows.length - 1, index + 1)", to: "Math.min(rows.length - 1, index + 2)"),
-  Edit(name: "the copied label delay", file: "app.js", page: "index.html", from: "}, 1200);", to: "}, 1300);"),
-  Edit(name: "the tip offset", file: "app.js", page: "index.html", from: "event.clientX + 12", to: "event.clientX + 13"),
+  Edit(name: "the copied label delay", file: "app.js", page: "outdated.html", from: "}, 1200);", to: "}, 1300);"),
+  Edit(name: "the tip offset", file: "app.js", page: "index.html", from: "Math.min(x + 12,", to: "Math.min(x + 13,"),
   Edit(name: "the table filter", file: "app.js", page: "outdated.html", from: "toLowerCase().includes(text)", to: "toLowerCase().startsWith(text)"),
   Edit(name: "the search key", file: "app.js", page: "index.html", from: "event.key === \"/\" && !typing", to: "event.key === \"?\" && !typing"),
   Edit(name: "the result limit", file: "search.js", page: "index.html", from: "matches.length >= 40", to: "matches.length >= 41"),
@@ -34,6 +39,9 @@ const edits = [
   Edit(name: "the repository node size", file: "atlas.js", page: "explore.html", from: "6 + 17 * Math.sqrt(total / maxRepoEdges)", to: "6 + 18 * Math.sqrt(total / maxRepoEdges)"),
   Edit(name: "cluster cell width", file: "atlas.js", page: "explore.html", from: "const cellX = 130;", to: "const cellX = 131;"),
   Edit(name: "the camera reset", file: "atlas.js", page: "explore.html", from: "duration: 260", to: "duration: 270"),
+  Edit(name: "the lines headline", file: "lines.js", page: "lines.html", from: "count.format(code) + \" code lines in \"", to: "count.format(code) + \" lines in \""),
+  Edit(name: "the stack highlight", file: "stack.js", page: "stack.html", from: "chip.classList.toggle(\"traced\", repo === name);", to: "chip.classList.toggle(\"traced\", repo !== name);"),
+  Edit(name: "the stack tie toggle", file: "stack.js", page: "stack.html", from: "if (!shown.delete(tie)) { shown.add(tie); }", to: "if (!shown.has(tie)) { shown.add(tie); }"),
 ]
 const pairs = [
   Edit(name: "a key that hides the search box and the same key on another letter", file: "app.js", page: "index.html", from: "document.addEventListener(\"keydown\", (event) => { if (event.key === \"j\") { document.querySelector(\"#search\").hidden = true; } });", to: "document.addEventListener(\"keydown\", (event) => { if (event.key === \"k\") { document.querySelector(\"#search\").hidden = true; } });"),
@@ -70,9 +78,9 @@ guard rendered.status.ok else {
 }
 
 fp"{root}/emit".mkdir()
-let emitted = run.capture --text xsh src/xts.xsh -- transpile --script $sources fp"{root}/emit" app.ts search.ts weight.ts atlas.ts
+let emitted = run.capture --text xsh src/xts.xsh -- transpile --script $sources fp"{root}/emit" app.ts search.ts weight.ts atlas.ts lines.ts stack.ts
 guard emitted.status.ok else {
-  print "xts transpile --script does not emit the four dashboard scripts"
+  print "xts transpile --script does not emit the six dashboard scripts"
   print $emitted.stdout
   workspace.close()
   exit 1
@@ -86,10 +94,10 @@ for name in scripts {
     exit 1
   }
 }
-print "transpile: app.ts, search.ts, weight.ts and atlas.ts emit the tokens of the committed .js files (layout and comments are not compared)"
+print "transpile: app.ts, search.ts, weight.ts, atlas.ts, lines.ts and stack.ts emit the tokens of the committed .js files (layout and comments are not compared)"
 
 let shipped_assets = fp"{shipped_pages}/assets"
-for name in ["app", "weight", "atlas"] {
+for name in ["app", "weight", "atlas", "lines", "stack"] {
   guard fp"{shipped_assets}/{name}.js".read_text()? == fp"{sources}/{name}.js".read_text()? else {
     print f"{name}.js: the rendered dashboard does not ship the committed file"
     workspace.close()
