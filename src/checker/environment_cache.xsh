@@ -241,24 +241,29 @@ pure index_chunked(text: Str, first_break: Int, cache_key: Str) -> Declarations?
   let marker = text.find("\n---\n", first_break) ?? -1
   return null when marker < first_break
   if marker > first_break {
-    for line in text.byte_slice(first_break + 1, marker - first_break - 1).split("\n") {
-      let parts = line.split("\t")
-      return null unless parts.len() == 5
-      let row_kind = parts[0]
+    # Split the whole index once: the line feed becomes a second tab so every row is the same group of
+    # six fields, its last empty, and a malformed row puts a non-empty field there.
+    let fields = (text.byte_slice(first_break + 1, marker - first_break - 1) + "\t").replace("\n", with: "\t\t").split("\t")
+    let count = fields.len()
+    return null when count % 6 != 0
+    for group in range(count / 6) {
+      let at = group * 6
+      return null when fields[at + 5] != ""
+      let row_kind = fields[at]
       return null unless row_kind == "t" or row_kind == "a" or row_kind == "d"
-      let file = parts[2].parse_int() ?? -1
+      let file = fields[at + 2].parse_int() ?? -1
       return null when file < 0
-      let offset = parts[3].parse_int() ?? -1
+      let offset = fields[at + 3].parse_int() ?? -1
       return null when offset < 0
-      let length = parts[4].parse_int() ?? -1
+      let length = fields[at + 4].parse_int() ?? -1
       return null when length < 0
       let loc = Located(file:, row: 0, offset:, length:, kind: row_kind)
       if row_kind == "t" {
-        type_map = type_map.push(parts[1], loc)
+        type_map = type_map.push(fields[at + 1], loc)
       } else if row_kind == "a" {
-        alias_map = alias_map.push(parts[1], loc)
+        alias_map = alias_map.push(fields[at + 1], loc)
       } else {
-        value_map = value_map.push(parts[1], loc)
+        value_map = value_map.push(fields[at + 1], loc)
       }
     }
   }
