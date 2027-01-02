@@ -108,26 +108,45 @@ for source in ["export const id = api.make('id');", "export let table = new ns.M
   assert !general(parse(source)), source
 }
 
-## The linker and the checker reject what they do not model, so no module with these statements is linked or checked.
-for source in [
-  "function f() { return 1; }\nexport { f };",
-  "const a = 1;\nexport default a;",
-  "import a from './x';\nconsole.log(a);",
-  "import * as ns from './x';\nconsole.log(ns);",
-  "export default 1;",
-  "const a = 1;\nexport { a };",
-  "a.b = 1;\nexport {};",
+## The linker renames a module binding to its bundle symbol and keeps the exported name, and the checker accepts a local export of a declared binding.
+type Linked = {source: Str, code: Str}
+for row in [
+  Linked(source: "function f() { return 1; }\nexport { f };", code: "function m0_0() { return 1; }\nexport { m0_0 as f };\n"),
+  Linked(source: "const a = 1;\nexport default a;", code: "const m0_0 = 1;\nconst m0_1 = m0_0;\nexport { m0_1 as default };\n"),
+  Linked(source: "export default 1;", code: "const m0_0 = 1;\nexport { m0_0 as default };\n"),
+  Linked(source: "const a = 1;\nexport { a };", code: "const m0_0 = 1;\nexport { m0_0 as a };\n"),
+  Linked(source: "a.b = 1;\nexport {};", code: "a.b = 1;\n"),
+  Linked(source: "export let value = 1.5;\nexport function change(n) { value = n; }", code: "function m0_1(n) { m0_0 = n; }\nlet m0_0 = 1.5;\nexport { m0_0 as value };\nexport { m0_1 as change };\n"),
 ] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  assert printer.emit(parsed, true) is Err(.Unsupported), row.source
+  assert modules.bundle([parsed], {}) == modules.LinkResult(.Linked, row.code), row.source
+}
+## A default import of a module that exports a default links when the entry reads it, and one whose module is outside the bundle stays Invalid.
+let importer = parse("import a from './x';\nconsole.log(a);")
+assert modules.bundle([importer], {}) == modules.LinkResult(.Invalid, "")
+let supplier = parse("const a = 1;\nexport default a;")
+var edges: Map[Str] = {}
+edges[modules.edge_key("toplevel.ts", "./x")] = "supplier.ts"
+var named_supplier = supplier
+named_supplier.source.name = "supplier.ts"
+assert modules.bundle([importer, named_supplier], edges) == modules.LinkResult(.Linked, "const m1_0 = 1;\nconst m1_1 = m1_0;\nconsole.log(m1_1);\n")
+## A namespace import, an async function and a general write to an undeclared name stay Unsupported, while a general call links as written.
+for source in ["import * as ns from './x';\nconsole.log(ns);", "export async function f() { return 1; }", "export function f() { missing = 1; }"] {
   let parsed = parse(source)
   assert parsed.diagnostics.is_empty(), source
   assert printer.emit(parsed, true) is Err(.Unsupported), source
   assert modules.bundle([parsed], {}) == modules.LinkResult(.Unsupported, ""), source
 }
+assert modules.bundle([parse("print(1.0);")], {}) == modules.LinkResult(.Linked, "print(1.0);\n")
 let project: Map[Str] = {"main.ts": "const a = 1;\nexport { a };", "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
 assert program.compile(project, .Emit).artifacts[0].output.code == "const a = 1;\nexport { a };"
-for operation in [program.Check, program.CheckedEmit, program.Bundle, program.CheckedBundle] {
-  let rejected = program.compile(project, operation)
-  assert rejected.artifacts.is_empty() and rejected.bundle == "" and rejected.diagnostics[0].category == .Unsupported
+assert program.compile(project, .Check).diagnostics.is_empty()
+assert program.compile(project, .CheckedEmit).artifacts[0].output.code == "const a = 1;\nexport { a };"
+for operation in [program.Bundle, program.CheckedBundle] {
+  let linked = program.compile(project, operation)
+  assert linked.diagnostics.is_empty() and linked.artifacts.is_empty() and linked.bundle == "const m0_0 = 1;\nexport { m0_0 as a };\n"
 }
 
 ## A file with no import or export is a script, which tsc prefixes with "use strict"; unless a "use strict" directive is its first statement.

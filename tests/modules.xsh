@@ -67,7 +67,7 @@ assert octal.diagnostics[0].span.start == 6 and octal.diagnostics[0].category ==
 for spelling in ["-1", "1.0", "0x1", "1_0", "9223372036854775808"] {
   let general = parsed(0, "main.ts", f"print({spelling});")
   assert general.statements.len() == 1 and general.statements[0].kind is .ModuleStatement(false, _), spelling
-  assert modules.bundle([general], {}) == modules.LinkResult(.Unsupported, ""), spelling
+  assert modules.bundle([general], {}) == modules.LinkResult(.Linked, f"print({spelling});\n"), spelling
 }
 assert linked.status == .Linked
 assert linked.code == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
@@ -184,25 +184,45 @@ for invalid in [
   let failed = parser.parse(model.Source(id: model.FileId(0), name: "bad.ts", text: invalid))
   assert failed.statements.is_empty() and !failed.diagnostics.is_empty()
 }
+type General = {source: Str, code: Str}
+for row in [
+  General(source: "export let value = 1.5;", code: "let m0_0 = 1.5;\nexport { m0_0 as value };\n"),
+  General(source: "export let value = 9223372036854775808;", code: "let m0_0 = 9223372036854775808;\nexport { m0_0 as value };\n"),
+  General(source: "export function change(n: number, m: number) { n = 1; }", code: "function m0_0(n, m) { n = 1; }\nexport { m0_0 as change };\n"),
+  General(source: "export function change(n?: number) { n = 1; }", code: "function m0_0(n) { n = 1; }\nexport { m0_0 as change };\n"),
+  General(source: "export function change(n: string) { n = 1; }", code: "function m0_0(n) { n = 1; }\nexport { m0_0 as change };\n"),
+  General(source: "export function change(...n: number) { n = 1; }", code: "function m0_0(...n) { n = 1; }\nexport { m0_0 as change };\n"),
+  General(source: "export function f(a: any) { a = 1 }", code: "function m0_0(a) { a = 1; }\nexport { m0_0 as f };\n"),
+] {
+  let accepted = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: row.source))
+  assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, row.source
+  assert accepted.statements[0].kind is .ModuleStatement(_, _), row.source
+  assert modules.bundle([accepted], {}) == modules.LinkResult(.Linked, row.code), row.source
+}
 for general in [
   "export function change() { value += other; }", "export function change() { value -= 0.5; }",
   "export function change() { value += 1; value -= 1; }",
-  "export let value = 1.5;", "export let value = 9223372036854775808;",
   "export function change(n) { value = 9; }", "export function change() { value = other; }",
-  "export function change() { value = 9; value = 8; }", "change(1, 2);", "change(other);", "change(-1);",
-  "export function change(n: number, m: number) { n = 1; }", "export function change(n?: number) { n = 1; }",
-  "export function change(n: string) { n = 1; }", "export function change(...n: number) { n = 1; }",
+  "export function change() { value = 9; value = 8; }",
 ] {
   let accepted = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: general))
   assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, general
   assert accepted.statements[0].kind is .ModuleStatement(_, _), general
   assert modules.bundle([accepted], {}) == modules.LinkResult(.Unsupported, ""), general
 }
+## A general call statement links as the call it is.
+for call in ["change(1, 2);", "change(other);", "change(-1);"] {
+  let accepted = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: call))
+  assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, call
+  assert accepted.statements[0].kind is .ModuleStatement(_, _), call
+  assert modules.bundle([accepted], {}) == modules.LinkResult(.Linked, call + "\n"), call
+}
 let incremented = parsed(1, "right.ts", "export let value = 1; export function change() { value++; } change();")
-assert modules.bundle([integer_call, incremented], edges) == modules.LinkResult(.Unsupported, "")
+assert modules.bundle([integer_call, incremented], edges) == modules.LinkResult(.Linked, "let m1_0 = 1;\nfunction m1_1() { m1_0++; }\nm1_1();\nm1_1(4);\nprint(m1_0);\n")
 for operator in ["*=", "/=", "%=", "**=", "<<=", "&=", "||="] {
   let compounded = parsed(1, "right.ts", f"export let value = 1; export function change() " + "{ " + f"value {operator} 2; " + "} change();")
-  assert modules.bundle([integer_call, compounded], edges) == modules.LinkResult(.Unsupported, ""), operator
+  let expected = "let m1_0 = 1;\nfunction m1_1() { m1_0 " + operator + " 2; }\nm1_1();\nm1_1(4);\nprint(m1_0);\n"
+  assert modules.bundle([integer_call, compounded], edges) == modules.LinkResult(.Linked, expected), operator
 }
 let bare_entry = parsed(0, "main.ts", "import './left'; import './right'; import './left'; print(3);")
 let bare_left = parsed(1, "left.ts", "print(1);")
