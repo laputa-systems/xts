@@ -3470,6 +3470,23 @@ for row in [
   if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
 }
 
+## Binding and reference identifiers keep their written escapes; plain and escaped spellings of the same name are one binding.
+for row in [
+  Form(source: "const \\u0061 = 1;\na++;\n\\u0061++;\nexport {};\n", code: "const a = 1;\na++;\n\\u0061++;\nexport {};"),
+  Form(source: "let \\u0062 = 2;\n\\u0062 += 1;\nexport {};\n", code: "let \\u0062 = 2;\n\\u0062 += 1;\nexport {};"),
+  Form(source: "var \\u0064 = 4;\n\\u0064 = 5;\nexport {};\n", code: "var \\u0064 = 4;\n\\u0064 = 5;\nexport {};"),
+  Form(source: "function f(\\u0076: number): number { return \\u0076; }\nexport {};\n", code: "function f(\\u0076) { return \\u0076; }\nexport {};"),
+  Form(source: "const g = (\\u0077: number) => \\u0077;\nexport {};\n", code: "const g = (\\u0077) => \\u0077;\nexport {};"),
+  Form(source: "for (const \\u0064 of [1]) { \\u0064; }\nexport {};\n", code: "for (const \\u0064 of [1]) { \\u0064; }\nexport {};"),
+  Form(source: "try { } catch (\\u0065) { \\u0065; }\nexport {};\n", code: "try { } catch (\\u0065) { \\u0065; }\nexport {};"),
+  Form(source: "class C { m() { return \\u0066; } }\nvar \\u0066 = 1;\nexport {};\n", code: "class C { m() { return \\u0066; } }\nvar \\u0066 = 1;\nexport {};"),
+  Form(source: "const { \\u0062: \\u0063 } = { b: 1 };\n\\u0063;\nexport {};\n", code: "const { \\u0062: \\u0063 } = { b: 1 };\n\\u0063;\nexport {};"),
+] {
+  let parsed = parse(row.source)
+  assert parsed.diagnostics.is_empty(), row.source
+  if let Ok(output) = printer.emit(parsed, false) { assert output.code == row.code, row.source } else { assert false, row.source }
+}
+
 ## `import type from './a'` imports a default binding named `type`; `type` is a modifier only when what follows can be an import clause.
 for row in [
   Form(source: "import type from './a';\nexport {};\n", code: "export {};"),

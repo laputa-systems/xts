@@ -1658,7 +1658,8 @@ pure erased_export(stmt: model.Statement, locals: List[Str], types: List[Str], i
   match stmt.kind {
     model.Reexport => !(imports.get("export " + stmt.name) ?? true)
     model.ExportDefault(expression) => {
-      if let .ReadName(local) = expression {
+      if let .ReadName(local_raw) = expression {
+        let local = model.plain_name(local_raw)
         return false when local == "" or local in locals
         return local in types or !(imports.get(local) ?? true)
       }
@@ -1805,7 +1806,6 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
   var file = source
   file.statements = lowered
   let source_lines = locations.line_starts(file.source.text)
-  return Err(Unsupported) when file.escaped_keywords and !model.declaration_file(file.source.name)
   if !linked and hoist == .Whole and file.source.name.ends_with(".cts") {
     return commonjs_lines(file)
   }
@@ -2021,7 +2021,8 @@ pure emit_lines(source: model.Parsed, linked: Bool, bindings: lowering.Bindings,
           code = "export default " + text
         }
         model.ExportDefault(expression) => {
-          if let .ReadName(local) = expression {
+          if let .ReadName(local_raw) = expression {
+            let local = model.plain_name(local_raw)
             continue when local != "" and !(local in locals) and (local in types or !(imports.get(local) ?? true))
           }
           return Err(Unsupported) when linked
@@ -2431,7 +2432,7 @@ pure cjs_inlineable(value: model.ValueExpression) -> Bool {
 
 pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.ValueExpression? {
   if let .ReadName(name) = value {
-    if let Ok(ref) = rename.get(name) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
+    if let Ok(ref) = rename.get(model.plain_name(name)) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
     return value
   }
   if let .Scalar(_) = value { return value }
@@ -2531,7 +2532,7 @@ pure cjs_value(value: model.ValueExpression, rename: Map[CjsRef]) -> model.Value
   if let .Apply(callee, arguments) = value {
     var target: model.ValueExpression? = null
     if let .ReadName(name) = callee {
-      if let Ok(ref) = rename.get(name) {
+      if let Ok(ref) = rename.get(model.plain_name(name)) {
         target = .ParenthesizedValue(.Sequence(.Scalar(.NumberLiteral("0")), .PropertyAccess(.ReadName(ref.base), ref.member)))
       }
     }
@@ -2608,7 +2609,7 @@ pure cjs_statement(item: model.FunctionStatement, rename: Map[CjsRef]) -> model.
   }
   if let .Reassign(target, right) = item {
     guard let mapped = cjs_value(right, rename) else { return null }
-    if let Ok(ref) = rename.get(target) { return .Evaluate(.Assignment(.PropertyAccess(.ReadName(ref.base), ref.member), .Assign, mapped)) }
+    if let Ok(ref) = rename.get(model.plain_name(target)) { return .Evaluate(.Assignment(.PropertyAccess(.ReadName(ref.base), ref.member), .Assign, mapped)) }
     return .Reassign(target, mapped)
   }
   if let .ReturnValue(value) = item {
@@ -2828,7 +2829,7 @@ pure cjs_iife_name(value: model.ValueExpression) -> Str? {
       return null unless function.parameters.len() == 1
       if let .NamePattern(parameter) = function.parameters[0].target {
         if let .Binary(.ReadName(name), .LogicalOr, .ParenthesizedValue(.Assignment(.ReadName(target), .Assign, .ObjectLiteral([], _)))) = arguments[0] {
-          return name when name == parameter and target == name
+          return model.plain_name(name) when model.plain_name(name) == model.plain_name(parameter) and model.plain_name(target) == model.plain_name(name)
         }
       }
     }
@@ -2904,7 +2905,7 @@ pure cjs_target_items(elements: List[model.PatternElement], rename: Map[CjsRef])
 
 pure cjs_pattern_target(pattern: model.Pattern, rename: Map[CjsRef]) -> model.ValueExpression? {
   if let .NamePattern(name) = pattern {
-    if let Ok(ref) = rename.get(name) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
+    if let Ok(ref) = rename.get(model.plain_name(name)) { return .PropertyAccess(.ReadName(ref.base), ref.member) }
     return .PropertyAccess(.ReadName("exports"), name)
   }
   if let .ObjectPattern(properties, _) = pattern {
@@ -2995,7 +2996,8 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
   for stmt in statements {
     if let .ModuleStatement(true, .Declaration(_, declarators)) = stmt.kind {
       for declarator in declarators {
-        if let .NamePattern(name) = declarator.target {
+        if let .NamePattern(raw_name) = declarator.target {
+          let name = model.plain_name(raw_name)
           if name in iife_names and declarator.initializer == null and name not in enum_exports[name] {
             enum_exports[name] = [@enum_exports[name], name]
           }
@@ -3026,7 +3028,8 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
       continue unless exported
       if let .Declaration(_, declarators) = inner {
         for declarator in declarators {
-          if let .NamePattern(written) = declarator.target {
+          if let .NamePattern(raw_written) = declarator.target {
+            let written = model.plain_name(raw_written)
             if written in iife_names {
               for target in enum_exports[written] { if target not in chain { chain += [target] } }
               continue
@@ -3314,7 +3317,7 @@ pure commonjs_lines(file: model.Parsed) -> Result[Lines, Failure] {
         var assigns = []
         for declarator in declarators {
           var name = ""
-          if let .NamePattern(written) = declarator.target { name = written } else { return Err(Unsupported) }
+          if let .NamePattern(written) = declarator.target { name = model.plain_name(written) } else { return Err(Unsupported) }
           guard let initializer = declarator.initializer else {
             if name in iife_names { lines += [f"{variable_keyword(binding)} {name};"] }
             continue

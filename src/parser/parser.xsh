@@ -2603,9 +2603,9 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
         if s.text == "." {
           s = ellipsis(s)
           let {start: target_start, text: property, ..} = s
-          var target: model.Pattern = .NamePattern(property)
-          var rest_name = ""
           let rest_written = written_word(s)
+          var target: model.Pattern = .NamePattern(rest_written)
+          var rest_name = ""
           var rest_key_written = ""
           let reserved_rest = s.kind == .Word and s.text in reserved_words
           if reserved_rest and scanner.scan(s).text != ":" {
@@ -2618,7 +2618,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
             rest_name = property
             rest_key_written = rest_written
             let bound = s
-            target = .NamePattern(bound.text)
+            target = .NamePattern(written_word(bound))
             s = if bound.kind == .Word and bound.text in reserved_words { reject(bound, false) } else { binding_name(bound) }
             s = postpone(s, bound.start, bound.end, "TS2566", "A rest element cannot have a property name.")
           }
@@ -2666,10 +2666,8 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
           s = scanner.scan(s)
           if s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
         } else {
-          let keyword_escape = scanner.escaped_keyword_word(key_token)
           if key_token.end - key_token.start != key_token.text.byte_len() { written_key = written_word(key_token) }
           s = module_export_name(s)
-          if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
         }
         if computed != null and s.text != ":" { s = fail_token(s, "TS1005", "':' expected.") }
         var target = model.NamePattern(key)
@@ -2747,7 +2745,7 @@ pure binding_pattern(state: scanner.Cursor, depth: Int) -> ParsedPattern {
     }
     return ParsedPattern(expect(s, "]"), .ArrayPattern(elements, trailing_comma(s)))
   }
-  ParsedPattern(binding_name(state), .NamePattern(state.text))
+  ParsedPattern(binding_name(state), .NamePattern(written_word(state)))
 }
 
 type ParameterProperty = {name: Str, span: model.Span}
@@ -2933,7 +2931,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
         let input = signature_type(expect(s, ":"), depth)
         annotation = input.target
         s = input.cursor
-        if let .NamePattern(bound_name) = target { s = note_parameter_name(s, bound_name, input.target) } else { s = note_pattern_typed_names(s, target, input.target) }
+        if let .NamePattern(bound_name) = target { s = note_parameter_name(s, model.plain_name(bound_name), input.target) } else { s = note_pattern_typed_names(s, target, input.target) }
         if s.context.record_sites and target is .ArrayPattern(_, _) {
           let nested = s.context.array_pattern_starts[parameter_mark..s.context.array_pattern_starts.len()]
           if !nested.is_empty() {
@@ -2952,7 +2950,7 @@ pure binding_parameters(state: scanner.Cursor, depth: Int, arrow = false, constr
       if implicit_any and s.context.record_sites and annotation == null and fallback == null and kind != .ThisParameter {
         if let .NamePattern(bound_name) = target {
           s.context.implicit_any_sites = s.context.implicit_any_sites.push(
-            model.ImplicitAnySite(span: model.Span(start: name_start, end: name_end), name: bound_name, kind: "parameter"),
+            model.ImplicitAnySite(span: model.Span(start: name_start, end: name_end), name: model.plain_name(bound_name), kind: "parameter"),
           )
         }
       }
@@ -3014,7 +3012,7 @@ pure arrow_body(state: scanner.Cursor, depth: Int, annotated = true) -> ParsedAr
 type ParsedParameterArrow = {cursor: scanner.Cursor, value: model.FunctionValue}
 
 pure parameter_arrow(state: scanner.Cursor, depth: Int, asynchronous: Bool, annotated = true) -> ParsedParameterArrow {
-  let parameter = model.ParameterBinding(target: .NamePattern(state.text), kind: .RequiredParameter, annotation: null, fallback: null)
+  let parameter = model.ParameterBinding(target: .NamePattern(written_word(state)), kind: .RequiredParameter, annotation: null, fallback: null)
   let arrow_scopes = state.context.scopes
   let base = if state.kind == .Word and state.text in reserved_words { reject(state, false) } else { binding_name(state) }
   let chain = [@arrow_scopes, base.context.next_scope]
@@ -3480,7 +3478,7 @@ pure optional_reference(value: model.ValueExpression) -> Bool {
 }
 
 pure operand_reference(value: model.ValueExpression) -> Bool {
-  if let .ReadName(name) = value { return name != "this" }
+  if let .ReadName(name) = value { return model.plain_name(name) != "this" }
   if let .AsExpression(inner, _) = value { return operand_reference(inner) }
   if let .ParenthesizedValue(inner) = value { return operand_reference(inner) }
   if let .NonNull(inner) = value { return operand_reference(inner) }
@@ -3490,7 +3488,6 @@ pure operand_reference(value: model.ValueExpression) -> Bool {
 pure private_name(state: scanner.Cursor) -> scanner.Cursor {
   var name = scanner.scan(state)
   return reject(state, false) when name.kind != .Word or name.start != state.end
-  if scanner.escaped_keyword_word(name) and name.context.escaped_keywords > 0 { name.context.escaped_keywords -= 1 }
   name
 }
 
@@ -3538,7 +3535,7 @@ pure abstract_declare_class_follows(state: scanner.Cursor) -> Bool {
 }
 
 pure reference_name(value: model.ValueExpression) -> Str {
-  if let .ReadName(name) = value { return name }
+  if let .ReadName(name) = value { return model.plain_name(name) }
   if let .AsExpression(inner, _) = value { return reference_name(inner) }
   if let .ParenthesizedValue(inner) = value { return reference_name(inner) }
   if let .NonNull(inner) = value { return reference_name(inner) }
@@ -3741,7 +3738,7 @@ export pure literal_folded(expr: model.ValueExpression, known: Map[model.Folded]
     return constants.whole(-number) when operator == .Minus
     return constants.unfolded
   }
-  if let .ReadName(name) = expr { return known.get(name) ?? constants.unfolded }
+  if let .ReadName(name) = expr { return known.get(model.plain_name(name)) ?? constants.unfolded }
   let path = constants.dotted(expr)
   return known[path] when path != "" and path in known
   constants.unfolded
@@ -3792,7 +3789,8 @@ pure folded_constant(statement: model.Statement, known: Map[model.Folded]) -> Li
       return collect {
         for declarator in declarators {
           continue unless declarator.annotation == null
-          if let .NamePattern(name) = declarator.target {
+          if let .NamePattern(raw_name) = declarator.target {
+            let name = model.plain_name(raw_name)
             if let initializer = declarator.initializer {
               let folded = literal_folded(initializer, known)
               yield KnownValue(name, folded) when constants.valued(folded)
@@ -5070,9 +5068,9 @@ pure void_callable_type(target: model.SignatureType?) -> Bool {
 
 pure truthy_void(value: model.ValueExpression, state: scanner.Cursor) -> Bool {
   if let .ParenthesizedValue(inner) = value { return truthy_void(inner, state) }
-  if let .ReadName(name) = value { return name in state.context.void_names }
+  if let .ReadName(name) = value { return model.plain_name(name) in state.context.void_names }
   if let .Apply(callee, _) = value {
-    if let .ReadName(name) = callee { return name == "super" or name in state.context.void_callables }
+    if let .ReadName(name) = callee { return model.plain_name(name) == "super" or model.plain_name(name) in state.context.void_callables }
     let path = constants.dotted(callee)
     return true when path != "" and path in state.context.void_callables
   }
@@ -5138,7 +5136,7 @@ pure thenable_async_iterable(value: model.ValueExpression) -> Bool {
       guard let initializer = element.initializer else { continue }
       var symbol = false
       if let .PropertyAccess(receiver, member) = computed {
-        symbol = receiver == .ReadName("Symbol") and constants.plain_name(member) == "asyncIterator"
+        symbol = receiver == .ReadName("Symbol") and model.plain_name(member) == "asyncIterator"
       }
       continue unless symbol
       if let .FunctionExpression(method) = initializer { return next_returns_thenable(method) }
@@ -5198,7 +5196,7 @@ pure destructured_bindings(pattern: model.Pattern, types: List[model.SignatureTy
     for property in properties {
       continue when property.rest or property.computed != null
       if let .NamePattern(name) = property.target {
-        if let kinds = destructured_kinds(types, property.key) { result += [BoundKinds(name:, kinds:, scopes:)] }
+        if let kinds = destructured_kinds(types, property.key) { result += [BoundKinds(model.plain_name(name), kinds:, scopes:)] }
       } else if let .ObjectPattern(inner, _) = property.target {
         if let nested = destructured_objects(types, property.key) {
           for bound in destructured_bindings(.ObjectPattern(inner, false), nested, depth + 1, scopes) { result += [bound] }
@@ -5285,7 +5283,7 @@ pure yield_star_thenable_names(statements: List[model.Statement]) -> List[Str] {
         for declarator in declarators {
           if let .NamePattern(name) = declarator.target {
             if let initializer = declarator.initializer {
-              yield name when thenable_async_iterable(initializer)
+              yield model.plain_name(name) when thenable_async_iterable(initializer)
             }
           }
         }
@@ -5320,14 +5318,14 @@ pure const_assertion_entity(value: model.ValueExpression, parens: Bool) -> List[
     return const_assertion_entity(inner, parens) when parens
     return null
   }
-  if let .ReadName(name) = value { return [name] }
+  if let .ReadName(name) = value { return [model.plain_name(name)] }
   if let .PropertyAccess(inner, member) = value {
     guard let base = const_assertion_entity(inner, false) else { return null }
-    return [@base, constants.plain_name(member)]
+    return [@base, model.plain_name(member)]
   }
   if let .OptionalAccess(inner, member) = value {
     guard let base = const_assertion_entity(inner, false) else { return null }
-    return [@base, constants.plain_name(member)]
+    return [@base, model.plain_name(member)]
   }
   null
 }
@@ -5412,7 +5410,7 @@ pure const_assertion_error(value: model.ValueExpression, state: scanner.Cursor) 
 }
 
 pure awaited_identifier(value: model.ValueExpression) -> Str {
-  if let .ReadName(name) = value { return name }
+  if let .ReadName(name) = value { return model.plain_name(name) }
   if let .ParenthesizedValue(inner) = value { return awaited_identifier(inner) }
   ""
 }
@@ -5537,6 +5535,7 @@ pure pattern_bound_types(pattern: model.Pattern, target: model.SignatureType, sc
   return out when depth > 8
   if let .ParenthesizedType(inner) = target { return pattern_bound_types(pattern, inner, scopes, out, depth + 1) }
   if let .NamePattern(name) = pattern {
+    let name = model.plain_name(name)
     return out when name == "" or name == "this"
     return [@out, scanner.TypedName(name:, target:, scopes:)]
   }
@@ -5757,7 +5756,7 @@ pure await_arrow_error(state: scanner.Cursor) -> scanner.Cursor {
 pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true, callee = false, expected = false) -> ParsedValue {
   return ParsedValue(reject(state, false), .ReadName(state.text)) when depth >= 48 or !state.diagnostics.is_empty()
   var s = state
-  var value = model.ReadName(s.text)
+  var value = model.ReadName(written_word(s))
   var arrow_done = false
   var updated = false
   if s.text == "typeof" or (s.text == "!" and operator_text(s) == "!") {
@@ -5799,7 +5798,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
     let operand = expression(after, minimum: unary_precedence, depth: depth + 1)
     value = .PrefixUpdate(operator, operand.value)
     s = written_name(operand.cursor, operand.value, after.start)
-    if let .ReadName(name) = operand.value { s = note_assign(s, name, model.Span(start: after.start, end: after.end)) }
+    if let .ReadName(name) = operand.value { s = note_assign(s, model.plain_name(name), model.Span(start: after.start, end: after.end)) }
     if operand.value is .Update(_, _) {
       var postfix = s
       postfix.start = s.previous_end - 2
@@ -5977,10 +5976,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           literal = true
           s = scanner.scan(s)
         } else if s.kind == .Word {
-          let keyword_escape = scanner.escaped_keyword_word(s)
           if s.end - s.start != s.text.byte_len() { written_key = s.source.text.byte_slice(s.start, s.end - s.start) }
           s = scanner.scan(s)
-          if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
           if s.text not in [":", "(", "<", "?", "!"] { s = if identifier(key_token.text) { reserved_use(s, key_token) } else { fail_token(s, "TS1005", "':' expected.") } }
         } else {
           s = if generator { fail_token(s, "TS1003", "Identifier expected.") } else { fail_token(s, "TS1136", "Property assignment expected.") }
@@ -6226,7 +6223,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       value = .YieldValue(operand.value, true)
       s = operand.cursor
       if after.context.async_context == await_body and after.context.yield_context == yield_body {
-        if let .ReadName(name) = operand.value {
+        if let .ReadName(raw_name) = operand.value {
+          let name = model.plain_name(raw_name)
           if s.diagnostics.is_empty() { s.context.yield_star_sites += [scanner.YieldStarSite(span: model.Span(start: handed.start, end: handed.end), name:, scopes: s.context.scopes)] }
         }
       }
@@ -6487,7 +6485,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       let keyword_at = s.start
       let satisfies = s.text == "satisfies"
       var satisfies_name = ""
-      if satisfies { if let .ReadName(given) = value { satisfies_name = given } }
+      if satisfies { if let .ReadName(given) = value { satisfies_name = model.plain_name(given) } }
       let keyword = expect(s, s.text)
       if keyword.text == "const" and s.text == "as" {
         let verdict = const_assertion_error(value, s)
@@ -6530,7 +6528,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = postpone(s, state.start, s.previous_end, "TS2779", "The left-hand side of an assignment expression may not be an optional property access.")
         } else if let .ReadName(name) = value {
           s = written_name(s, value, state.start)
-          s = note_assign(s, name, model.Span(start: state.start, end: state.end))
+          s = note_assign(s, model.plain_name(name), model.Span(start: state.start, end: state.end))
         } else if value is .Update(_, _) or value is .AwaitValue(_) {
           s = fail_token(s, "TS1005", "';' expected.")
           break
@@ -6600,10 +6598,8 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
           s = if attempt.status == type_arguments_unknown { attempt.cursor } else { unsupported_construct(s, "type arguments in a call") }
         }
       } else if s.kind == .Word {
-        let keyword_escape = scanner.escaped_keyword_word(s)
         value = .OptionalAccess(value, if s.kind == .Word and s.end - s.start != s.text.byte_len() { written_word(s) } else { s.text })
         s = scanner.scan(s)
-        if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       } else if s.text == "#" and scanner.scan(s).kind == .Word {
         s = fail_token(s, "TS18030", "An optional chain cannot contain private identifiers.")
       } else {
@@ -6631,7 +6627,7 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = postpone(s, state.start, s.previous_end, "TS2357", "The operand of an increment or decrement operator must be a variable or a property access.")
       }
       s = skip(written_name(s, value, state.start), 2)
-      if let .ReadName(name) = value { s = note_assign(s, name, model.Span(start: state.start, end: state.end)) }
+      if let .ReadName(name) = value { s = note_assign(s, model.plain_name(name), model.Span(start: state.start, end: state.end)) }
       value = .Update(value, operator)
       updated = true
       continue
@@ -6684,11 +6680,11 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
         s = fail_token(s, "TS1003", "Identifier expected.")
         break
       }
-      let keyword_escape = scanner.escaped_keyword_word(s)
       if s.context.record_sites and s.kind == .Word {
         let member_span = model.Span(start: s.start, end: s.end)
         let member_written = written_word(s)
         if let .ReadName(receiver) = value {
+          let receiver = model.plain_name(receiver)
           if receiver == "this" or receiver == "super" {
             s = note_member_access(s, receiver == "super", member_written, member_span)
           } else if receiver != "" {
@@ -6705,7 +6701,6 @@ pure expression(state: scanner.Cursor, minimum = 0, depth = 0, annotated = true,
       }
       value = .PropertyAccess(value, if s.kind == .Word and s.end - s.start != s.text.byte_len() { written_word(s) } else { s.text })
       s = scanner.scan(s)
-      if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       level += 1
       continue
     }
@@ -7157,14 +7152,14 @@ pure unwrapped_value(value: model.ValueExpression) -> model.ValueExpression {
 }
 
 pure narrow_root(value: model.ValueExpression) -> Str? {
-  if let .ReadName(name) = value { return name }
+  if let .ReadName(name) = value { return model.plain_name(name) }
   if let .PropertyAccess(inner, _) = value { return narrow_root(inner) }
   if let .NonNull(inner) = value { return narrow_root(inner) }
   null
 }
 
 pure narrow_subject(value: model.ValueExpression) -> NarrowSubject? {
-  if let .ReadName(name) = value { return NarrowSubject(name, false) }
+  if let .ReadName(name) = value { return NarrowSubject(model.plain_name(name), false) }
   if let .NonNull(inner) = value { return narrow_subject(inner) }
   if let .PropertyAccess(inner, _) = value {
     let root = narrow_root(inner)
@@ -7262,7 +7257,7 @@ pure logical_or_narrowed(value: model.ValueExpression, truthy: Bool) -> List[Str
     let names = narrowed_names(arm, true)
     for given in names { if given not in some { some += [given] } }
     if let current = shared { shared = intersect_names(current, names) } else { shared = names }
-    if let .ReadName(name) = unwrapped_value(arm) { if name not in mentioned { mentioned += [name] } }
+    if let .ReadName(name) = unwrapped_value(arm) { let given = model.plain_name(name); if given not in mentioned { mentioned += [given] } }
   }
   var out = []
   if let current = shared { out = current }
@@ -7276,7 +7271,7 @@ pure narrowed_names(value: model.ValueExpression, truthy: Bool) -> List[Str] {
   let inner = unwrapped_value(value)
   if let .ReadName(name) = inner {
     return [] when truthy
-    return [name]
+    return [model.plain_name(name)]
   }
   if let .Negate(wrapped) = inner { return narrowed_names(wrapped, !truthy) }
   if let .Binary(left, operator, right) = inner {
@@ -7406,6 +7401,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       s = target.cursor
       if binding in [model.Let, model.Const] {
         if let .NamePattern(bound_name) = target.pattern {
+          let bound_name = model.plain_name(bound_name)
           s = note_declared_site(s, bound_name, model.Span(start:, end: start + bound_name.byte_len()), if binding == .Let { "let" } else { "const" }, s.context.scopes)
         }
       }
@@ -7427,9 +7423,9 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
         annotation = typed.target
         s = typed.cursor
         if target.pattern is .NamePattern(_) { s = unique_binding(s, mark, typed.target, binding, start, target.cursor.previous_end) }
-        if let .NamePattern(bound_name) = target.pattern { s = if binding == .Var { note_var_typed_name(s, bound_name, typed.target) } else { note_typed_name(s, bound_name, typed.target) } } else { s = note_pattern_typed_names(s, target.pattern, typed.target) }
+        if let .NamePattern(bound_name) = target.pattern { let bound_name = model.plain_name(bound_name); s = if binding == .Var { note_var_typed_name(s, bound_name, typed.target) } else { note_typed_name(s, bound_name, typed.target) } } else { s = note_pattern_typed_names(s, target.pattern, typed.target) }
         if void_annotation(typed.target) {
-          if let .NamePattern(bound_name) = target.pattern { s = note_void_name(s, bound_name) }
+          if let .NamePattern(bound_name) = target.pattern { s = note_void_name(s, model.plain_name(bound_name)) }
         }
       }
       var initializer: model.ValueExpression? = null
@@ -7443,7 +7439,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
         if s.context.declaration_initializer != state.context.declaration_initializer { s.context.declaration_initializer = state.context.declaration_initializer }
         if let .NamePattern(bound_name) = target.pattern {
           if let current = initializer {
-            if value_void_callable(current) { s = note_void_callable(s, bound_name) }
+            if value_void_callable(current) { s = note_void_callable(s, model.plain_name(bound_name)) }
           }
         }
       } else if ! (target.pattern is .NamePattern(_) or binding in [model.Using, model.AwaitUsing]) {
@@ -7456,7 +7452,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       if exported and s.context.record_sites and annotation == null and initializer == null and binding in [model.Let, model.Var] {
         if let .NamePattern(bound_name) = target.pattern {
           s.context.implicit_any_sites = s.context.implicit_any_sites.push(
-            model.ImplicitAnySite(span: model.Span(start:, end: start + bound_name.byte_len()), name: bound_name, kind: "variable"),
+            model.ImplicitAnySite(span: model.Span(start:, end: start + bound_name.byte_len()), name: model.plain_name(bound_name), kind: "variable"),
           )
         }
       }
@@ -7488,7 +7484,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     }
     if binding == .Const {
       if let .NamePattern(bound_name) = declarator.target {
-        s = note_immutable(s, bound_name, "const", s.context.scopes, declarator.annotation, declarator.initializer)
+        s = note_immutable(s, model.plain_name(bound_name), "const", s.context.scopes, declarator.annotation, declarator.initializer)
       } else {
         for value_member in model.pattern_names(declarator.target) {
           s = note_immutable(s, value_member, "const", s.context.scopes)
@@ -7497,7 +7493,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
     }
     if let .ObjectPattern(_, _) = declarator.target {
       var destructured_source = ""
-      if let initializer = declarator.initializer { if let .ReadName(given) = initializer { destructured_source = given } }
+      if let initializer = declarator.initializer { if let .ReadName(given) = initializer { destructured_source = model.plain_name(given) } }
       if destructured_source != "" { s.context.destructured_sites += [scanner.DestructuredSite(pattern: declarator.target, source: destructured_source, scopes: s.context.scopes)] }
     }
     s = record_literal_pattern(s, declarator.target, declarator.annotation, declarator.initializer)
@@ -7505,7 +7501,7 @@ pure variable_statement(state: scanner.Cursor, depth: Int, exported = false) -> 
       if let initializer = declarator.initializer {
         if initializer is .FunctionExpression(_) or initializer is .ClassExpression(_, _) {
           let scope = if binding == .Var { current_function_scope(s) } else { s.context.scopes }
-          s.context.callables += [scanner.ScopedBinding(name: bound_name, scopes: scope)]
+          s.context.callables += [scanner.ScopedBinding(name: model.plain_name(bound_name), scopes: scope)]
         }
       }
     }
@@ -7794,7 +7790,7 @@ pure for_statement(state: scanner.Cursor, depth: Int) -> Block {
         }
       }
       s = assigned_cursor
-      if let .ReadName(name) = assigned_value { s = note_assign(s, name, model.Span(start: head_start, end: head.cursor.previous_end)) }
+      if let .ReadName(name) = assigned_value { s = note_assign(s, model.plain_name(name), model.Span(start: head_start, end: head.cursor.previous_end)) }
       if assigned_value is .ArrayLiteral(_, _) or assigned_value is .ObjectLiteral(_, _) {
         s = if kind == "of" { assignment_pattern(s, head_start, assigned_value) } else { postpone(s, head_start, s.previous_end, "TS2491", "The left-hand side of a 'for...in' statement cannot be a destructuring pattern.") }
       } else if optional_reference(assigned_value) {
@@ -8006,10 +8002,10 @@ pure decorator_site(at: Int, start: Int, value: model.ValueExpression) -> scanne
     let facts = decorator_binding_facts(function.parameters)
     return scanner.ClassDecoratorSite(shape: .CallableExpr, at:, start:, name: "", ...facts)
   }
-  if let .ReadName(name) = inner { return named_decorator_site(.NameExpr, at, start, name) }
+  if let .ReadName(name) = inner { return named_decorator_site(.NameExpr, at, start, model.plain_name(name)) }
   if let .Apply(callee, items) = inner {
     if items.is_empty() {
-      if let .ReadName(name) = callee { return named_decorator_site(.CallExpr, at, start, name) }
+      if let .ReadName(name) = callee { return named_decorator_site(.CallExpr, at, start, model.plain_name(name)) }
     }
   }
   null
@@ -8082,6 +8078,7 @@ pure decorator_list(state: scanner.Cursor, depth: Int) -> Decorated {
       let parsed = expression(at, minimum: decorator_precedence, depth: depth + 1)
       var next = if decorator_expression(parsed.value) { parsed.cursor } else { postpone(parsed.cursor, at.start, at.end, "TS1497", "Expression must be enclosed in parentheses to be used as a decorator.") }
       if let .ReadName(name) = parsed.value {
+        let name = model.plain_name(name)
         if name in s.context.zero_functions {
           next = postpone(next, site.start, site.end, "TS1329", f"'{name}' accepts too few arguments to be used as a decorator here. Did you mean to call it first and write '@{name}()'?")
         }
@@ -8979,11 +8976,12 @@ pure function_statement(state: scanner.Cursor, depth: Int, exported = false, lis
     }
   } else if s.kind == .Word and ((s.source.text.byte_at(s.end) ?? -1) in trivia_bytes or (s.source.text.byte_at(s.end) ?? -1) >= 128) and identifier(s.text) and scanner.assignment_follows(s) {
     let target = s.text
+    let target_written = written_word(s)
     let written = s
     s = note_assign(s, target, model.Span(start: written.start, end: written.end))
-    let right = expression(expect(written_name(name_token(s), .ReadName(target), s.start), "="), depth: depth + 1, expected: true)
+    let right = expression(expect(written_name(name_token(s), .ReadName(target_written), s.start), "="), depth: depth + 1, expected: true)
     s = right.cursor
-    statement = .Reassign(target, right.value)
+    statement = .Reassign(target_written, right.value)
     if s.text == "," {
       let listed = expression_statement(written)
       s = listed.cursor
@@ -9349,7 +9347,7 @@ pure class_field_types(elements: List[model.ClassElement], properties: List[Str]
     var target: model.SignatureType = .NamedType(["any"], [])
     for parameter in constructor_types {
       if let .NamePattern(bound) = parameter.target {
-        if bound == property_name {
+        if model.plain_name(bound) == model.plain_name(property_name) {
           if let annotation = parameter.annotation { target = annotation }
         }
       }
@@ -9614,12 +9612,10 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
         at.end = named.end
       } else if s.kind in [scanner.Word, scanner.Quoted, scanner.Integer, scanner.Numeric] {
         let escaped_word = s.kind == .Word and s.end - s.start != s.text.byte_len()
-        let keyword_escape = scanner.escaped_keyword_word(s)
         written = if escaped_word { s.source.text.byte_slice(s.start, s.end - s.start) } else { s.text }
         identity = written
         element_name = .WrittenName(written)
         s = scanner.scan(s)
-        if keyword_escape and s.context.escaped_keywords > 0 { s.context.escaped_keywords -= 1 }
       } else if s.text == "@" or !decorators.is_empty() {
         s = if !decorators.is_empty() or s.text == "}" { fail_span(s, s.previous_end, s.previous_end, "TS1146", "Declaration expected.") } else { reject(s, false) }
         break
@@ -9944,7 +9940,7 @@ pure class_declaration(state: scanner.Cursor, start: Int, exported: Bool, defaul
   }
   if s.context.record_sites and name != "" and !ambient and s.diagnostics.is_empty() {
     var base_name = ""
-    if let given = heritage.base { if let .ReadName(written) = given { base_name = written } }
+    if let given = heritage.base { if let .ReadName(written) = given { base_name = model.plain_name(written) } }
     let members: List[model.ClassMemberName] = collect {
       for element in elements {
         if let .WrittenName(label) = element.name {
@@ -10023,7 +10019,7 @@ pure computed_key_literal(value: model.ValueExpression) -> Bool {
 }
 
 pure computed_key_entity(value: model.ValueExpression) -> Bool {
-  if let .ReadName(name) = value { return name != "this" and name != "super" }
+  if let .ReadName(name) = value { return model.plain_name(name) != "this" and model.plain_name(name) != "super" }
   if let .PropertyAccess(inner, member) = value { return !member.is_empty() and !member.starts_with("#") and computed_key_entity(inner) }
   if let .OptionalAccess(inner, member) = value { return !member.is_empty() and !member.starts_with("#") and computed_key_entity(inner) }
   false
@@ -10427,13 +10423,13 @@ pure ambient_declarators(state: scanner.Cursor, depth: Int) -> Block {
         }
       } else if !typed {
         if let .NamePattern(name) = target.pattern {
-          s = postpone(s, site.start, target.cursor.previous_end, "TS7005", f"Variable '{name}' implicitly has an 'any' type.")
+          s = postpone(s, site.start, target.cursor.previous_end, "TS7005", f"Variable '{model.plain_name(name)}' implicitly has an 'any' type.")
         }
       }
       if s.context.ambient_recording and s.diagnostics.is_empty() {
         if let target_type = declared {
           if let .NamePattern(name) = target.pattern {
-            s.context.ambient_exports += [model.AmbientExport(name:, kind: .AmbientBinding(binding, target_type), span: model.Span(start: site.start, end: s.previous_end))]
+            s.context.ambient_exports += [model.AmbientExport(name: model.plain_name(name), kind: .AmbientBinding(binding, target_type), span: model.Span(start: site.start, end: s.previous_end))]
           }
         }
       }
@@ -10806,6 +10802,7 @@ pure ambient_clause(state: scanner.Cursor, depth: Int, space: Space) -> scanner.
       if !(value.value is .ReadName(_)) and constants.dotted(value.value) == "" { s = postpone(s, head.start, value.cursor.previous_end, "TS2714", "The expression of an export assignment must be an identifier or qualified name in an ambient context.") }
       if quoted and s.diagnostics.is_empty() {
         if let .ReadName(referred) = value.value {
+          let referred = model.plain_name(referred)
           for item in s.context.ambient_exports {
             if item.name == referred {
               s.context.ambient_exports += [model.AmbientExport(name: "default", kind: item.kind, span: model.Span(start: state.start, end: s.previous_end))]
@@ -10926,7 +10923,7 @@ pure class_member_parameters(parameters: List[model.ParameterBinding]) -> List[m
   collect {
     for parameter in parameters {
       var name = ""
-      if let .NamePattern(written) = parameter.target { name = written }
+      if let .NamePattern(written) = parameter.target { name = model.plain_name(written) }
       let target = parameter.annotation ?? .NamedType(["any"], [])
       yield model.Parameter(name, parameter.kind, target)
     }
@@ -12559,7 +12556,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
           let bound: List[Str] = collect {
             if let [.Declaration(_, targets)] = declared.statements {
               for target in targets {
-                if let .NamePattern(named) = target.target { yield named }
+                if let .NamePattern(named) = target.target { yield model.plain_name(named) }
               }
             }
           }
@@ -13388,7 +13385,7 @@ pure parse_as(source: model.Source, script: Bool, checking = false, known: Map[m
       }
     }
   }
-  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, escaped_keywords: s.context.escaped_keywords > 0, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules, ambient_functions: s.context.ambient_functions, ambient_templates: s.context.ambient_templates, ambient_aliases: s.context.ambient_aliases)
+  let parsed = model.Parsed(source:, statements:, diagnostics:, template_breaks: s.context.template_breaks, module_await: s.context.module_await, withheld: if model.declaration_file(source.name) { s.deferred } else { [] }, checks:, import_types: s.context.import_types, directives: s.directives, calls: s.context.calls, body_calls: s.context.body_calls, ambient_modules: s.context.ambient_modules, ambient_functions: s.context.ambient_functions, ambient_templates: s.context.ambient_templates, ambient_aliases: s.context.ambient_aliases)
   var entry_diags: List[model.Diagnostic] = []
   var entry_unresolved: List[model.UnresolvedOp] = []
   if entry_checks and checking and diagnostics.is_empty() and !model.declaration_file(source.name) {

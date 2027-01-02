@@ -135,7 +135,6 @@ export type CursorContext = {
   super_kind: Int,
   super_calls: Int,
   template_breaks: List[Int],
-  escaped_keywords: Int,
   module_await: Bool,
   defaults: List[DefaultExport] = [],
   script: Bool = false,
@@ -698,7 +697,6 @@ pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
   var part = from
   var end = to
   var joined = ""
-  var escaped = false
   var live = true
   while end < limit and live {
     let b = text.byte_at(end) ?? -1
@@ -714,7 +712,6 @@ pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
           joined += text.byte_slice(part, end - part) + next.value
           end = next.end
           part = end
-          escaped = true
         } else {
           live = false
         }
@@ -730,7 +727,6 @@ pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
   if end > from {
     s.kind = kind_word
     s.text = joined + text.byte_slice(part, end - part)
-    if escaped and s.text in keywords { s.context.escaped_keywords += 1 }
   }
   s
 }
@@ -738,11 +734,6 @@ pure scan_word(state: Cursor, from: Int, to: Int) -> Cursor {
 ## Whether word is a keyword the scanner knows, the same set as tsc's keyword table.
 export pure is_keyword(word: Str) -> Bool {
   word in keywords
-}
-
-## Whether a scanned word carries an identifier escape and decodes to a keyword.
-export pure escaped_keyword_word(state: Cursor) -> Bool {
-  state.kind == .Word and state.end - state.start != state.text.byte_len() and state.text in keywords
 }
 
 ## Keywords tsc offers as "did you mean" candidates: every keyword spelled with more than two bytes, plus the `source` contextual keyword.
@@ -1231,7 +1222,7 @@ export pure drain(state: Cursor) -> Cursor {
 
 ## Return the first significant token or EOF.
 export pure first(source: model.Source) -> Cursor {
-  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: kind_end, text: "", newline: false, diagnostics: [], directives: [], deferred: [], context: CursorContext(function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], escaped_keywords: 0, module_await: false, bound: [])))
+  scan(Cursor(source:, previous_end: 0, start: 0, end: 0, kind: kind_end, text: "", newline: false, diagnostics: [], directives: [], deferred: [], context: CursorContext(function_depth: 0, async_context: 0, yield_context: 0, static_block: false, class_depth: 0, private_uses: [], module_level: false, loop_depth: 0, switch_depth: 0, labels: [], loop_labels: [], super_kind: 0, super_calls: 0, template_breaks: [], module_await: false, bound: [])))
 }
 
 ## In expression context a single type closer may begin a shift or comparison.
