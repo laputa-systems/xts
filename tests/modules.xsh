@@ -58,7 +58,7 @@ assert literal_left.statements[0].kind == model.PrintInteger(31)
 assert literal_left.statements[0].span == model.Span(start: 0, end: 10)
 let printed = printer.emit(literal_left, false)?
 assert printed.code == literal_left.source.text and printed.mappings == "AAAA;AACA;AACA"
-assert modules.bundle([literal_main, literal_left], edges) == modules.LinkResult(.Linked, "const m1_0 = 32;\nprint(31);\nprint(m1_0);\nprint(0);\nprint(m1_0);\n")
+assert modules.bundle([literal_main, literal_left], edges).code == "const m1_0 = 32;\nprint(31);\nprint(m1_0);\nprint(0);\nprint(m1_0);\n"
 let hidden = parsed(1, "left.ts", "print(31); export const print = 1; export const same = 32;")
 assert modules.bundle([literal_main, hidden], edges) == modules.LinkResult(.Unsupported, "")
 let octal = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: "print(01);"))
@@ -67,7 +67,7 @@ assert octal.diagnostics[0].span.start == 6 and octal.diagnostics[0].category ==
 for spelling in ["-1", "1.0", "0x1", "1_0", "9223372036854775808"] {
   let general = parsed(0, "main.ts", f"print({spelling});")
   assert general.statements.len() == 1 and general.statements[0].kind is .ModuleStatement(false, _), spelling
-  assert modules.bundle([general], {}) == modules.LinkResult(.Linked, f"print({spelling});\n"), spelling
+  assert modules.bundle([general], {}).code == f"print({spelling});\n", spelling
 }
 assert linked.status == .Linked
 assert linked.code == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m1_0);\n"
@@ -78,7 +78,7 @@ assert modules.bundle([main, duplicate, right], edges).status == .Invalid
 let shadow = parsed(1, "left.ts", left.source.text + "import { same as answer } from \"./right\";")
 assert modules.bundle([main, shadow, right], edges) == linked
 let effectful = parsed(2, "right.ts", right.source.text + "print(same);")
-assert modules.bundle([main, left, effectful], edges) == modules.LinkResult(.Linked, "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m2_0);\nprint(m1_0);\n")
+assert modules.bundle([main, left, effectful], edges).code == "const m1_0 = 1;\nconst m2_0 = 42;\nprint(m2_0);\nprint(m2_0);\nprint(m1_0);\n"
 let too_early = parsed(2, "right.ts", right.source.text + "print(answer);")
 assert modules.bundle([main, left, too_early], edges) == modules.LinkResult(.Unsupported, "")
 let local_read = parsed(2, "right.ts", "print(same);" + right.source.text)
@@ -101,13 +101,13 @@ if args == ["effects"] {
   print $diamond.code
   exit 0
 }
-assert modules.bundle([right, left], edges) == modules.LinkResult(.Linked, "const m0_0 = 42;\nconst m1_0 = 1;\nexport { m0_0 as same };\n")
+assert modules.bundle([right, left], edges).code == "const m0_0 = 42;\nconst m1_0 = 1;\nexport { m0_0 as same };\n"
 let root_namespace = parsed(0, "main.ts", "export * as ns from './left';")
 assert modules.bundle([root_namespace, left, right], edges) == modules.LinkResult(.Unsupported, "")
 let root_stars = parsed(0, "main.ts", "export * from './left'; export * from './right';")
 let one = parsed(1, "left.ts", "export const count = 1;")
 let two = parsed(2, "right.ts", "export const count = 1;")
-assert modules.bundle([root_stars, one, two], edges) == modules.LinkResult(.Linked, "const m1_0 = 1;\nconst m2_0 = 1;\nexport {};\n")
+assert modules.bundle([root_stars, one, two], edges).code == "const m1_0 = 1;\nconst m2_0 = 1;\nexport {};\n"
 let prefer_right = parsed(0, "main.ts", root_stars.source.text + "export { count } from './right';")
 assert modules.bundle([prefer_right, one, two], edges).code == "const m1_0 = 1;\nconst m2_0 = 1;\nexport { m2_0 as count };\n"
 let broken_star = parsed(1, "left.ts", "export { absent } from './right';")
@@ -127,9 +127,9 @@ let mutable_entry = parsed(0, "main.ts", "import { value as first } from './righ
 let bridge = parsed(1, "left.ts", "export { value as current, change as set } from './right';")
 let state = parsed(2, "right.ts", "export function change() { value = 9; } export let value = 4;")
 let public_entry = parsed(0, "main.ts", "export { current as count, set } from './left';")
-assert modules.bundle([public_entry, bridge, state], edges) == modules.LinkResult(.Linked, "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nexport { m2_1 as count };\nexport { m2_0 as set };\n")
+assert modules.bundle([public_entry, bridge, state], edges).code == "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nexport { m2_1 as count };\nexport { m2_0 as set };\n"
 let live = modules.bundle([mutable_entry, bridge, state], edges)
-assert live == modules.LinkResult(.Linked, "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nprint(m2_1);\nm2_0();\nprint(m2_1);\nprint(m2_1);\n")
+assert live.code == "function m2_0() { m2_1 = 9; }\nlet m2_1 = 4;\nprint(m2_1);\nm2_0();\nprint(m2_1);\nprint(m2_1);\n"
 if args == ["mutable"] {
   print $live.code
   exit 0
@@ -140,7 +140,7 @@ let compound_right = parsed(2, "right.ts", "export { n as current, sub as reduce
 assert compound_left.statements[3].kind == model.ExportSetter(model.Setter(null, "n", .AddAssign, 2))
 assert compound_left.statements[4].kind == model.ExportSetter(model.Setter(null, "n", .SubtractAssign, 4))
 let compound = modules.bundle([compound_main, compound_left, compound_right], edges)
-assert compound == modules.LinkResult(.Linked, "let m1_0 = 3;\nfunction m1_1() { m1_0 += 2; }\nfunction m1_2() { m1_0 -= 4; }\nconst m2_0 = 11;\nprint(m2_0);\nprint(m1_0);\nm1_1();\nprint(m1_0);\nm1_2();\nm1_2();\nprint(m1_0);\n")
+assert compound.code == "let m1_0 = 3;\nfunction m1_1() { m1_0 += 2; }\nfunction m1_2() { m1_0 -= 4; }\nconst m2_0 = 11;\nprint(m2_0);\nprint(m1_0);\nm1_1();\nprint(m1_0);\nm1_2();\nm1_2();\nprint(m1_0);\n"
 if args == ["compound"] {
   print $compound.code
   exit 0
@@ -168,7 +168,7 @@ if let .ExportSetter(setter) = shadow_setter.statements[1].kind {
   assert setter.target == "value" and setter.operation == .Assign and setter.value == 7
 } else { exit 1 }
 assert printer.emit(shadow_setter, false)?.code == "export let value = 1;\nexport function change(value) { value = 7; }"
-assert modules.bundle([integer_call, shadow_setter], edges) == modules.LinkResult(.Linked, shadow_code)
+assert modules.bundle([integer_call, shadow_setter], edges).code == shadow_code
 let collision_setter = parsed(1, "right.ts", "export let value = 1; export function change(m1_0: number) { value += 7; }")
 assert modules.bundle([integer_call, collision_setter], edges).code == shadow_code.replace("arg = 7", with: "m1_0 += 7")
 assert modules.bundle([setter_only, shadow_setter], edges) == modules.LinkResult(.Unsupported, "")
@@ -197,7 +197,7 @@ for row in [
   let accepted = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: row.source))
   assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, row.source
   assert accepted.statements[0].kind is .ModuleStatement(_, _), row.source
-  assert modules.bundle([accepted], {}) == modules.LinkResult(.Linked, row.code), row.source
+  assert modules.bundle([accepted], {}).code == row.code, row.source
 }
 for general in [
   "export function change() { value += other; }", "export function change() { value -= 0.5; }",
@@ -215,19 +215,19 @@ for call in ["change(1, 2);", "change(other);", "change(-1);"] {
   let accepted = parser.parse(model.Source(id: model.FileId(0), name: "main.ts", text: call))
   assert accepted.diagnostics.is_empty() and accepted.statements.len() == 1, call
   assert accepted.statements[0].kind is .ModuleStatement(_, _), call
-  assert modules.bundle([accepted], {}) == modules.LinkResult(.Linked, call + "\n"), call
+  assert modules.bundle([accepted], {}).code == call + "\n", call
 }
 let incremented = parsed(1, "right.ts", "export let value = 1; export function change() { value++; } change();")
-assert modules.bundle([integer_call, incremented], edges) == modules.LinkResult(.Linked, "let m1_0 = 1;\nfunction m1_1() { m1_0++; }\nm1_1();\nm1_1(4);\nprint(m1_0);\n")
+assert modules.bundle([integer_call, incremented], edges).code == "let m1_0 = 1;\nfunction m1_1() { m1_0++; }\nm1_1();\nm1_1(4);\nprint(m1_0);\n"
 for operator in ["*=", "/=", "%=", "**=", "<<=", "&=", "||="] {
   let compounded = parsed(1, "right.ts", f"export let value = 1; export function change() " + "{ " + f"value {operator} 2; " + "} change();")
   let expected = "let m1_0 = 1;\nfunction m1_1() { m1_0 " + operator + " 2; }\nm1_1();\nm1_1(4);\nprint(m1_0);\n"
-  assert modules.bundle([integer_call, compounded], edges) == modules.LinkResult(.Linked, expected), operator
+  assert modules.bundle([integer_call, compounded], edges).code == expected, operator
 }
 let bare_entry = parsed(0, "main.ts", "import './left'; import './right'; import './left'; print(3);")
 let bare_left = parsed(1, "left.ts", "print(1);")
 let bare_right = parsed(2, "right.ts", "print(2);")
-assert modules.bundle([bare_entry, bare_left, bare_right], edges) == modules.LinkResult(.Linked, "print(1);\nprint(2);\nprint(3);\n")
+assert modules.bundle([bare_entry, bare_left, bare_right], edges).code == "print(1);\nprint(2);\nprint(3);\n"
 assert modules.bundle([bare_entry, bare_left], edges) == modules.LinkResult(.Invalid, "")
 let bare_bridge = parsed(1, "left.ts", "import './right';")
 assert modules.bundle([mutable_entry, bare_bridge, state], edges) == modules.LinkResult(.Invalid, "")
@@ -236,7 +236,7 @@ let delayed = parsed(1, "left.ts", "import './right'; export let value = 1; expo
 assert modules.bundle([bare_entry, delayed, early_call], edges) == modules.LinkResult(.Unsupported, "")
 let late_bare = parsed(0, "main.ts", "print(3); import './right'; import './left'; import './right';")
 let marked = parsed(1, "left.ts", "export {}; print(1);")
-assert modules.bundle([late_bare, marked, bare_right], edges) == modules.LinkResult(.Linked, "print(2);\nprint(1);\nprint(3);\n")
+assert modules.bundle([late_bare, marked, bare_right], edges).code == "print(2);\nprint(1);\nprint(3);\n"
 let missing_export = parsed(0, "main.ts", "print(x); import { x } from './left';")
 assert modules.bundle([missing_export, marked], edges) == modules.LinkResult(.Invalid, "")
 let snapshots = parsed(0, "main.ts", "import { value as n, change } from './right'; const before: number = n; change(); const after: number = n; const saved: number = before; print(saved); print(after);")

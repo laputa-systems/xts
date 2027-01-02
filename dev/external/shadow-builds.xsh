@@ -23,7 +23,7 @@ const worker_files = [
   "src/telemetry.ts",
 ]
 const worker_config_filter = r""".name as $n | {name: .name, compatibilityDate: .compatibility_date, compatibilityFlags: .compatibility_flags, env: ((.vars | to_entries | map({key: .key, value: {type:"text", value: .value}}) | from_entries) + (.r2_buckets | map({key: .binding, value: {type:"r2", name: .bucket_name}}) | from_entries) + (.durable_objects.bindings | map({key: .name, value: {type:"durable-object", worker: $n, exportName: .class_name}}) | from_entries)), exports: (.migrations | map(.new_sqlite_classes[]) | map({key: ., value: {type:"durable-object", storage:"sqlite"}}) | from_entries), manifest: {type:"complete", mainModule:"entry.js", modules: $modules}}"""
-const worker_manifest_modules = r"""{"entry.js":{"type":"esm"},"src/coordinator.js":{"type":"esm"},"src/gateway.js":{"type":"esm"},"src/sigv4.js":{"type":"esm"},"src/s3.js":{"type":"esm"},"src/telemetry.js":{"type":"esm"},"vendor/stats-producer/index.js":{"type":"esm"},"vendor/stats-producer/protocol.js":{"type":"esm"},"vendor/stats-producer/frames.js":{"type":"esm"},"build/wasm/stuff_worker.js":{"type":"esm"},"build/wasm/stuff_worker_bg.wasm":{"type":"wasm"}}"""
+const worker_manifest_modules = r"""{"entry.js":{"type":"esm"},"src/coordinator.js":{"type":"esm"},"src/gateway.js":{"type":"esm"},"src/sigv4.js":{"type":"esm"},"src/s3.js":{"type":"esm"},"src/telemetry.js":{"type":"esm"},"vendor/stats-producer/index.js":{"type":"esm"},"vendor/stats-producer/protocol.js":{"type":"esm"},"vendor/stats-producer/frames.js":{"type":"esm"},"build/wasm/stuff_worker.js":{"type":"esm"},"build/wasm/stuff_worker_bg.wasm":{"type":"wasm"},"entry.js.map":{"type":"sourcemap"}}"""
 
 proc summarize(values: List[Int]) -> Result[Summary, Error] {
   let sorted = values |> sort |> collect()
@@ -668,7 +668,7 @@ let reached = env ({TMPDIR: f"{tmp}", XSH_MODULE_PATH: "."}) {
   print "build ranges (5 alternating warm runs each):"
   print f"voxl bundles: esbuild median {voxl_esb_summary.median} ms range {voxl_esb_summary.min}-{voxl_esb_summary.max}, adapter median {voxl_xts_summary.median} ms range {voxl_xts_summary.min}-{voxl_xts_summary.max}"
   print f"stuff registry Worker: tsrs median {reg_inc_summary.median} ms range {reg_inc_summary.min}-{reg_inc_summary.max}, xts median {reg_xts_summary.median} ms range {reg_xts_summary.min}-{reg_xts_summary.max}"
-  print "source maps: tsrs emits .js.map files; XTS emits none, so the size columns compare emitted JavaScript only"
+  print "source maps: both tools emit .js.map files; the size columns compare emitted JavaScript only"
   0
 }?
 
