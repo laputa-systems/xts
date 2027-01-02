@@ -9,11 +9,7 @@ while [ -L "$self" ]; do
   esac
 done
 root=$(unset CDPATH; cd -P "$(dirname "$self")" && pwd)
-if [ ! -x "$root/.work/tools/xsh" ]; then
-  if ! "$root/dev/acquire" xsh >/dev/null 2>&1; then
-    "$root/dev/acquire" xsh >/dev/null
-  fi
-fi
+[ -x "$root/.work/tools/xsh" ] || "$root/dev/acquire" xsh >/dev/null 2>&1 || "$root/dev/acquire" xsh >/dev/null
 XSH_MODULE_PATH=$root
 export XSH_MODULE_PATH
 exec "$root/.work/tools/xsh" "$root/src/xts.xsh" -- "$@"
