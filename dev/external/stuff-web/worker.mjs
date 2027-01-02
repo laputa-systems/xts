@@ -1,5 +1,5 @@
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -87,6 +87,32 @@ calls.length = 0;
 const context = { waitUntil: (promise) => { pending.push(promise); }, passThroughOnException() {} };
 let origin = async (request) => { fetched.push(request.method + ' ' + request.url); return new Response('{}', { status: 200 }); };
 globalThis.fetch = (input, init) => origin(input instanceof Request ? input : new Request(input, init));
+
+// Node's Web Crypto has no DigestStream; the gateway repair path hashes a stream with it.
+class DigestStream {
+  constructor(algorithm) {
+    const hash = createHash(algorithm.toLowerCase().replace('-', ''));
+    let settle;
+    this.digest = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+    const writable = new WritableStream({
+      write(chunk) { hash.update(chunk); },
+      close() { const bytes = hash.digest(); settle.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)); },
+      abort(error) { settle.reject(error ?? new Error('aborted')); },
+    });
+    this.getWriter = () => writable.getWriter();
+  }
+}
+const webcrypto = globalThis.crypto;
+Object.defineProperty(globalThis, 'crypto', {
+  configurable: true,
+  value: new Proxy(webcrypto, {
+    get(target, property) {
+      if (property === 'DigestStream') return DigestStream;
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }),
+});
 
 const loaded = await import(pathToFileURL(join(stage, 'bundle.mjs')));
 lines.push('exports ' + Object.keys(loaded).sort().join(','));
@@ -181,6 +207,8 @@ const tag = await exchange('GET https://crates.test/catalog.json (tag)', 'https:
 await exchange('GET https://crates.test/catalog.json if-none-match', 'https://crates.test/catalog.json', { headers: { 'if-none-match': tag.etag ?? '' } });
 await exchange('GET https://crates.test/catalog.json if-none-match other', 'https://crates.test/catalog.json', { headers: { 'if-none-match': '"other"' } });
 await exchange('GET https://crates.test/catalog.json if-match other', 'https://crates.test/catalog.json', { headers: { 'if-match': '"other"' } });
+await exchange('GET https://crates.test/catalog.json range if-range matching', 'https://crates.test/catalog.json', { headers: { range: 'bytes=0-9', 'if-range': tag.etag ?? '' } });
+await exchange('GET https://crates.test/catalog.json range if-range other', 'https://crates.test/catalog.json', { headers: { range: 'bytes=0-9', 'if-range': '"other"' } });
 
 const secured = { STUFF_OCI_PUSH_TOKEN: 'token', STUFF_OCI_PUSH_SECRET: 'secret', STUFF_OCI_WRITER_ORIGIN: 'https://writer.test', STUFF_COORDINATOR_ENABLED: 'true' };
 await exchange('POST uploads without a token (secured)', 'https://oci.test/v2/example/app/blobs/uploads/', { method: 'POST' }, secured);
@@ -192,5 +220,46 @@ const events = { APPLICATION_EVENTS_ENDPOINT: 'https://events.test/ingest', APPL
 await exchange('GET catalog with events', 'https://crates.test/catalog.json', {}, events);
 await exchange('GET miss with events', 'https://crates.test/nope', {}, events);
 await exchange('GET unknown host with events', 'https://other.test/', {}, events);
+
+const signedGateway = (method, urlText, body, extra = {}) => {
+  const url = new URL(urlText);
+  const payload = createHash('sha256').update(body).digest('hex');
+  const date = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const headers = { host: url.host, 'x-amz-content-sha256': payload, 'x-amz-date': date, 'x-amz-security-token': 'lease-token', ...extra };
+  const names = Object.keys(headers).sort();
+  const canonicalHeaders = names.map((name) => `${name}:${String(headers[name]).trim().replace(/\s+/g, ' ')}\n`).join('');
+  const canonical = `${method}\n${url.pathname}\n${url.searchParams.toString()}\n${canonicalHeaders}\n${names.join(';')}\n${payload}`;
+  const scope = `${date.slice(0, 8)}/auto/s3/aws4_request`;
+  const toSign = `AWS4-HMAC-SHA256\n${date}\n${scope}\n${createHash('sha256').update(canonical).digest('hex')}`;
+  const hmac = (key, data) => createHmac('sha256', key).update(data).digest();
+  let key = hmac('AWS4gateway-secret', date.slice(0, 8));
+  key = hmac(key, 'auto');
+  key = hmac(key, 's3');
+  key = hmac(key, 'aws4_request');
+  const signature = createHmac('sha256', key).update(toSign).digest('hex');
+  headers.authorization = `AWS4-HMAC-SHA256 Credential=gateway-key/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`;
+  return headers;
+};
+const repairedBody = 'repaired-tarball-bytes';
+const repairedUrl = `https://stuff.test/_s3/mynpm-bucket/tarballs/${createHash('sha512').update(repairedBody).digest('hex')}.tgz`;
+const gatewayEnv = {
+  COORDINATOR: {
+    idFromName: (name) => name,
+    get: () => ({ fetch: async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }) }),
+  },
+  STUFF_COORDINATOR_ENABLED: 'true',
+  STUFF_S3_BUCKET_BINDINGS: JSON.stringify({ MYNPM: 'mynpm-bucket' }),
+  STUFF_S3_ACCESS_KEY_ID: 'gateway-key',
+  STUFF_S3_SECRET_ACCESS_KEY: 'gateway-secret',
+  S3_ENDPOINT: 'https://s3.test',
+  S3_REGION: 'auto',
+  S3_ACCESS_KEY_ID: 'service',
+  S3_SECRET_ACCESS_KEY: 'service-secret',
+};
+await exchange('PUT https://stuff.test/_s3/mynpm-bucket/tarballs/<sha512>.tgz repair', repairedUrl, {
+  method: 'PUT',
+  headers: signedGateway('PUT', repairedUrl, repairedBody, { 'if-match': '"damaged"' }),
+  body: repairedBody,
+}, gatewayEnv);
 
 process.stdout.write(lines.join('\n') + '\nlines ' + lines.length + '\n', () => process.exit(0));
