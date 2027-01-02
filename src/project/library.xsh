@@ -1,4 +1,5 @@
 ##! Transpile a library's sources in place and bundle a library entry.
+use src.build.minify as minifier
 use src.core.model
 use src.emit.printer
 use src.parser.parser
@@ -30,7 +31,7 @@ export pure contained(name: Str) -> Bool {
 }
 
 ## Each name is a project-relative .ts path that is a module, or with scripts a classic script (no import or export), emitted file by file as tsc does. Declaration files, the other kind of file and other extensions are Unsupported. rewrite mirrors tsc's rewriteRelativeImportExtensions: a relative specifier that names a TypeScript source is written as its emit (.ts as .js, .mts as .mjs, .cts as .cjs, declaration files untouched), and a .tsx specifier is Unsupported, since its emit depends on the jsx option. Without it a specifier that has an extension is kept as written; an extensionless ./x is written ./x.js either way (XTS-21). forced mirrors moduleDetection force, under which a script is a module, so a script is then Unsupported.
-export pure transpile(files: Map[Str], names: List[Str], scripts = false, rewrite = false, forced = false) -> Outcome {
+export pure transpile(files: Map[Str], names: List[Str], scripts = false, rewrite = false, forced = false, minify = false) -> Outcome {
   var named: Map[model.Parsed] = {}
   for index in range(names.len()) {
     let name = names[index]
@@ -43,16 +44,17 @@ export pure transpile(files: Map[Str], names: List[Str], scripts = false, rewrit
     return unsupported(named[name].source.id, "A module is not a script") when scripts and printer.has_module_syntax(named[name])
     return unsupported(named[name].source.id, "A script is a module under moduleDetection force") when scripts and forced
   }
-  emitted(exports.Project(sources: named, whole: true), names, rewrite)
+  emitted(exports.Project(sources: named, whole: true), names, rewrite, minify)
 }
 
-pure emitted(project: exports.Project, names: List[Str], rewrite: Bool) -> Outcome {
+pure emitted(project: exports.Project, names: List[Str], rewrite: Bool, minify = false) -> Outcome {
   let units: List[Emitted] = collect {
     for name in names {
       let parsed = project.sources[name]
       let result = printer.emit(parsed, false, exports.proven_bindings(project, parsed), rewrite)
       return unsupported(parsed.source.id, "Unsupported emission") when result is Err(_)
-      guard let output = result else { return unsupported(parsed.source.id, "Unsupported emission") }
+      guard let plain = result else { return unsupported(parsed.source.id, "Unsupported emission") }
+      let output = if minify { printer.Output(code: minifier.minify(plain.code), mappings: "") } else { plain }
       yield Emitted(name: name.byte_slice(0, name.byte_len() - 3), output:)
     }
   }
@@ -60,17 +62,18 @@ pure emitted(project: exports.Project, names: List[Str], rewrite: Bool) -> Outco
 }
 
 ## base is the path from the directory the bundle is written to up to the project root, such as ./ or ../../, and is empty where the bundle is not written below the root: an import of a file outside the sources is written as base and the file's path from the root. A library entry that imports only packages is emitted alone as a module, with its package imports kept. One that imports or re-exports local modules, or any entry bundled as an iife, is linked with them into one bundle (see linking.link), and anything the linker cannot follow is Unsupported.
-export pure bundle(project: exports.Project, entry: Str, format: linking.Format, base = "./") -> Outcome {
+export pure bundle(project: exports.Project, entry: Str, format: linking.Format, base = "./", minify = false) -> Outcome {
   return unsupported(model.FileId(0), "Expected a TypeScript source inside the project") when !contained(entry) or !entry.ends_with(".ts") or entry.ends_with(".d.ts") or entry not in project.sources
   let parsed = project.sources[entry]
   if format == .Esm and [stmt for stmt in parsed.statements if linking.relative(stmt.specifier)].is_empty() {
     return failed(parsed.diagnostics) unless parsed.diagnostics.is_empty()
     return unsupported(parsed.source.id, "A script is not a library module") unless printer.has_module_syntax(parsed)
-    return emitted(project, [entry], false)
+    return emitted(project, [entry], false, minify)
   }
   let linked = linking.link(project, entry, format, base)
   return failed(linked.diagnostics) unless linked.diagnostics.is_empty()
-  Outcome(diagnostics: [], units: [Emitted(name: entry.byte_slice(0, entry.byte_len() - 3), output: printer.Output(code: linked.code, mappings: ""))])
+  let code = if minify { minifier.minify(linked.code) } else { linked.code }
+  Outcome(diagnostics: [], units: [Emitted(entry.byte_slice(0, entry.byte_len() - 3), printer.Output(code:, mappings: ""))])
 }
 
 ## The entry and every project source its relative specifiers name, read from root and parsed once. The entry has file slot 0. A relative specifier that names an existing .js or .wasm file, such as a generated module, is listed as a file outside the sources. A specifier that names no readable file is left out for the linker to report.

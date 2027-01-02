@@ -85,6 +85,7 @@ if args.len() >= 4 and args[0] == "transpile" {
   var scripts = false
   var rewrite = false
   var forced = false
+  var minified = false
   var shift = 1
   while shift < args.len() and args[shift].starts_with("--") {
     let flag = args[shift]
@@ -94,6 +95,8 @@ if args.len() >= 4 and args[0] == "transpile" {
       rewrite = true
     } else if flag == "--moduleDetection=force" {
       forced = true
+    } else if flag == "--minify" {
+      minified = true
     } else {
       exit 2 unless flag in ["--moduleDetection=auto", "--moduleDetection=legacy"]
     }
@@ -103,26 +106,43 @@ if args.len() >= 4 and args[0] == "transpile" {
   let root = fp"{args[shift]}"
   let out = fp"{args[shift + 1]}"
   let names = args[shift + 2..]
-  let outcome = library.transpile(source_files(root, names)?, names, scripts:, rewrite:, forced:)
+  let outcome = library.transpile(source_files(root, names)?, names, scripts:, rewrite:, forced:, minify: minified)
   report(outcome)
   let written = library.write_units(out, outcome.units)?
   print $written
   exit 0
 }
 
-if (args.len() == 4 or (args.len() == 5 and args[1] == "--iife")) and args[0] == "bundle-library" {
-  let shift = args.len() - 4
-  let root = fp"{args[1 + shift]}"
-  let _ = source_files(root, [args[2 + shift]])?
-  let format: linking.Format = if shift == 1 { .Iife } else { .Esm }
+if args.len() >= 4 and args[0] == "bundle-library" {
+  var iife = false
+  var minified = false
+  var shift = 1
+  while shift < args.len() and args[shift].starts_with("--") {
+    let flag = args[shift]
+    if flag == "--iife" {
+      iife = true
+    } else if flag == "--minify" {
+      minified = true
+    } else {
+      print $USAGE
+      exit 2
+    }
+    shift += 1
+  }
+  exit 2 unless args.len() == shift + 3
+  let root = fp"{args[shift]}"
+  let entry = args[shift + 1]
+  let target = fp"{args[shift + 2]}"
+  let _ = source_files(root, [entry])?
+  let format: linking.Format = if iife { .Iife } else { .Esm }
   var base = ""
-  if let Ok(below) = fp"{args[3 + shift]}".parent().strip_prefix(root) {
+  if let Ok(below) = target.parent().strip_prefix(root) {
     let depth = [".." for part in f"{below}".split("/") if part != "."]
     base = if depth.is_empty() { "./" } else { depth.join("/") + "/" }
   }
-  let outcome = library.bundle(library.reachable(root, args[2 + shift])?, args[2 + shift], format, base)
+  let outcome = library.bundle(library.reachable(root, entry)?, entry, format, base, minified)
   report(outcome)
-  let written = library.write_bundle(fp"{args[3 + shift]}", outcome)?
+  let written = library.write_bundle(target, outcome)?
   print $written
   exit 0
 }

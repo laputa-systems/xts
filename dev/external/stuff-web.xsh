@@ -18,6 +18,13 @@ const catalog_edits = [
   Edit(name: "helper of the first module", from: "const last = (array) => { return array[array.length - 1]; };", to: "const last = (array) => { return array[array.length - 2]; };"),
   Edit(name: "helper of the module that shares the name", from: "const last = (array) => { const value = array[array.length - 1];", to: "const last = (array) => { const value = array[array.length - 2];"),
 ]
+const catalog_min_edits = [
+  Edit(name: "prefix search", from: "prefix:true", to: "prefix:false"),
+  Edit(name: "combination operator", from: "combineWith:\"AND\"", to: "combineWith:\"OR\""),
+  Edit(name: "name boost", from: "boost:{name:4}", to: "boost:{registry:4}"),
+  Edit(name: "unicode normal form", from: "normalize(\"NFKD\")", to: "normalize(\"NFC\")"),
+  Edit(name: "fuzzy distance", from: "maxFuzzy:6", to: "maxFuzzy:0"),
+]
 const entry_edits = [
   Edit(name: "not modified status", from: "if (plan.status === 304 || plan.status === 416) {", to: "if (plan.status === 305 || plan.status === 416) {"),
   Edit(name: "unified index cache lifetime", from: "\"cache-control\": \"public, max-age=60\", });", to: "\"cache-control\": \"public, max-age=61\", });"),
@@ -79,8 +86,9 @@ guard copied.status.ok else {
   exit 1
 }
 
-proc bundle_with_xts(flag: Str, source: Path, entry: Str, out: Path) -> Bool {
-  let made = if flag == "" { run.capture --text xsh src/xts.xsh -- bundle-library $source $entry $out } else { run.capture --text xsh src/xts.xsh -- bundle-library $flag $source $entry $out }
+proc bundle_with_xts(flags: List[Str], source: Path, entry: Str, out: Path) -> Bool {
+  let argv = ["src/xts.xsh", "--", "bundle-library", @flags, f"{source}", entry, f"{out}"]
+  let made = run.capture --text xsh @argv
   if !made.status.ok or !(out.exists() ?? false) {
     print f"{entry}: bundle-library does not link the entry"
     print $made.stdout
@@ -99,7 +107,7 @@ proc bundle_with_bun(tool: Path, source: Path, entry: Str, format: Str, out: Pat
 
 let catalog_xts = fp"{root}/xts/catalog.js"
 let catalog_bun = fp"{root}/bun/catalog.js"
-guard bundle_with_xts("--iife", web, "entry.ts", catalog_xts) and bundle_with_bun(bun, web, "entry.ts", "iife", catalog_bun) else {
+guard bundle_with_xts(["--iife"], web, "entry.ts", catalog_xts) and bundle_with_bun(bun, web, "entry.ts", "iife", catalog_bun) else {
   workspace.close()
   exit 1
 }
@@ -126,6 +134,44 @@ guard shipped.status.ok and shipped.stdout == ours.stdout else {
   exit 1
 }
 print "the catalog: the XTS iife bundle and the committed, minified assets/search.js leave the same page states"
+let catalog_small = fp"{root}/xts-min/catalog.js"
+fp"{root}/xts-min".mkdir()
+guard bundle_with_xts(["--iife", "--minify"], web, "entry.ts", catalog_small) else {
+  workspace.close()
+  exit 1
+}
+let compacted = run.capture --text --timeout=120s $node dev/external/stuff-web/catalog.mjs $catalog_small
+guard compacted.status.ok and compacted.stdout == theirs.stdout else {
+  print "the catalog: the minified XTS iife bundle and the Bun iife bundle do not leave the same page states"
+  print $compacted.stderr
+  workspace.close()
+  exit 1
+}
+print "the catalog: the minified XTS iife bundle and the Bun iife bundle leave the same page states"
+let catalog_small_text = catalog_small.read_text()?
+for item in catalog_min_edits {
+  let corrupted = catalog_small_text.replace(item.from, with: item.to)
+  guard corrupted != catalog_small_text else {
+    print f"negative control (minified): the catalog bundle does not contain the {item.name}: {item.from}"
+    workspace.close()
+    exit 1
+  }
+  let mutated = fp"{root}/mutated-min.js"
+  mutated.write(corrupted)
+  let after = run.capture --text --timeout=120s $node dev/external/stuff-web/catalog.mjs $mutated
+  guard after.status.ok else {
+    print f"negative control (minified): the harness failed on the corrupted {item.name}: {after.stderr}"
+    workspace.close()
+    exit 1
+  }
+  guard after.stdout != compacted.stdout else {
+    print f"negative control (minified): changing the {item.name} leaves the page states unchanged"
+    workspace.close()
+    exit 1
+  }
+}
+print f"controls: {catalog_min_edits.len()} corrupted minified catalog bundles each change the page states"
+print f"the catalog: bytes unminified {fs.stat(catalog_xts)?.size} minified {fs.stat(catalog_small)?.size} committed-vite {fs.stat(fp"{stuff}/crates/stuff-catalog/assets/search.js")?.size}"
 
 let catalog_text = catalog_xts.read_text()?
 for item in catalog_edits {
@@ -169,7 +215,7 @@ print f"controls: the page states tell apart {pairs.len()} pairs of programs tha
 for kind in [Kind(name: "entry", entry: "entry.ts", run: "entry", marker: "exports PublicationCoordinator")] {
   let xts_bundle = fp"{root}/mirror/out/{kind.name}.mjs"
   let bun_bundle = fp"{root}/bun/{kind.name}.mjs"
-  guard bundle_with_xts("", fp"{root}/mirror", kind.entry, xts_bundle) and bundle_with_bun(bun, worker, kind.entry, "esm", bun_bundle) else {
+  guard bundle_with_xts([], fp"{root}/mirror", kind.entry, xts_bundle) and bundle_with_bun(bun, worker, kind.entry, "esm", bun_bundle) else {
   workspace.close()
   exit 1
 }
@@ -234,7 +280,7 @@ for project in projects {
   }
   let project_xts = fp"{root}/xts/project.js"
   let project_bun = fp"{root}/bun/project.js"
-  guard bundle_with_xts("--iife", fp"{source}/src", "index.ts", project_xts) and bundle_with_bun(bun, fp"{source}/src", "index.ts", "iife", project_bun) else {
+  guard bundle_with_xts(["--iife"], fp"{source}/src", "index.ts", project_xts) and bundle_with_bun(bun, fp"{source}/src", "index.ts", "iife", project_bun) else {
   workspace.close()
   exit 1
 }
@@ -255,7 +301,7 @@ for project in projects {
   }
   fp"{swapped_files}/src/index.ts".write(order[..order.len() - 1].join("\n") + "\n" + project.swapped)
   let swapped_xts = fp"{root}/xts/swapped.js"
-  guard bundle_with_xts("--iife", fp"{swapped_files}/src", "index.ts", swapped_xts) else {
+  guard bundle_with_xts(["--iife"], fp"{swapped_files}/src", "index.ts", swapped_xts) else {
   workspace.close()
   exit 1
 }
