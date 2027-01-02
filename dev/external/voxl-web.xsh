@@ -106,6 +106,24 @@ for entry in entries {
     }
   }
   print f"{entry.path}: the XTS iife bundle and the Bun iife bundle leave the same trace"
+  let small = fp"{root}/xts-min/{entry.name}.js"
+  fp"{root}/xts-min".mkdir()
+  let compact = run.capture --text xsh src/xts.xsh -- bundle-library --iife --minify $source $entry.path $small
+  guard compact.status.ok and small.exists() else {
+    print f"{entry.path}: bundle-library --iife --minify does not link the entry"
+    print $compact.stdout
+    workspace.close()
+    exit 1
+  }
+  let small_trace = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $small
+  guard small_trace.status.ok and small_trace.stdout == xts_trace.stdout else {
+    print f"{entry.path}: the minified XTS iife bundle and the Bun iife bundle do not leave the same trace"
+    print $small_trace.stderr
+    workspace.close()
+    exit 1
+  }
+  print f"{entry.path}: the minified XTS iife bundle and the Bun iife bundle leave the same trace"
+  print f"{entry.path}: bytes unminified {fs.stat(ours)?.size} minified {fs.stat(small)?.size} bun {fs.stat(theirs)?.size}"
   if compare_esbuild {
     let shipped = fp"{root}/esbuild"
     let minified = run.capture --text --timeout=60s fp"{args[3]}" f"{entry.name}={source}/{entry.path}" --bundle --format=iife --target=es2022 --minify --log-level=warning --outdir=$shipped
@@ -145,6 +163,40 @@ for control in controls {
   }
 }
 print f"controls: {controls.len()} corrupted bundles each change the trace"
+
+const minified_controls = [
+  Control(entry: "client", from: "function el(", to: "function el2("),
+  Control(entry: "client", from: "new Worker('worker.js'", to: "new Worker('worker.jsx'"),
+  Control(entry: "worker", from: "self.addEventListener('message'", to: "self.addEventListener('messagx'"),
+  Control(entry: "audio", from: "registerProcessor('pcm-player'", to: "registerProcessor('pcm-playex'"),
+  Control(entry: "mic", from: "[this.buf.buffer]", to: "[]"),
+]
+
+for control in minified_controls {
+  let target = fp"{root}/xts-min/{control.entry}.js"
+  let intact = target.read_text()?
+  let corrupted = intact.replace(control.from, with: control.to)
+  guard corrupted != intact else {
+    print f"negative control (minified): the {control.entry} bundle does not contain {control.from}"
+    workspace.close()
+    exit 1
+  }
+  let mutated = fp"{root}/mutated-min.js"
+  mutated.write(corrupted)
+  let before = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $target
+  let after = run.capture --text --timeout=120s $node dev/external/voxl-web/trace.mjs $mutated
+  guard before.status.ok and after.status.ok else {
+    print f"negative control (minified): the trace harness failed on the {control.entry} bundle with {control.from} replaced: {before.stderr}{after.stderr}"
+    workspace.close()
+    exit 1
+  }
+  guard before.stdout != after.stdout else {
+    print f"negative control (minified): replacing {control.from} in the {control.entry} bundle left its trace unchanged"
+    workspace.close()
+    exit 1
+  }
+}
+print f"controls: {minified_controls.len()} corrupted minified bundles each change the trace"
 
 for pair in pairs {
   let left = fp"{root}/left.js"
