@@ -1,0 +1,20 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-35"
+  },
+  "title": "Release packaging: an installable pinned XTS release",
+  "priority": "P1",
+  "state": "open",
+  "problem": "Adoption needs a pinned XTS release a consumer installs without an XTS checkout. Today the tool is `xsh src/xts.xsh --` from a checkout whose `.work/tools` comes from `dev/acquire` and `tools.toml`; the repository has no tag, no release archive and no launcher. `xts --version` exists (XTS-25) and names the runtime revision. Where: `src/xts.xsh`, `tools.toml`, `dev/acquire`, README.",
+  "recommendation": "Add a tagged release: a source archive of `src/`, `dev/acquire` and `tools.toml` (the xsh/xsht pair pinned by size and sha256 for all three targets, verified offline), an `xts` launcher that runs the pinned `xsh src/xts.xsh --` from any cwd, and a release identity (tag + xsh revision + six digests). Gate: install from the archive alone on a clean host, `xts --version` prints `xts 0.0.1 (xsh <rev>)`, `xts transpile`/`bundle-library` produce the same bytes as the checkout at the same revision, and `dev/acquire --offline` verifies the pins.",
+  "scope": [
+    "tools.toml",
+    "dev/acquire",
+    "src/xts.xsh",
+    "README.md",
+    ".github/workflows"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "kind": "ticket",
+  "version": 2,
+  "ref": {
+    "repo": "laputa-systems/xts",
+    "id": "XTS-36"
+  },
+  "title": "Source maps: xts transpile and bundle-library write no .js.map",
+  "priority": "P1",
+  "state": "open",
+  "problem": "`xts transpile` and `xts bundle-library` write no `.js.map`. tsrs writes one for the Stuff registry Worker (`sourceMap` is on in its tsconfig.json; the build treats `entry.js.map` as optional, so adoption tolerates its absence but loses it). `printer.Output` already carries `mappings` for a unit; `library.write_units` writes only `NAME.js`, and `library.bundle` sets `mappings: \"\"` for the linked output (its JSON artifact path in `src/xts.xsh` prints a version-3 map with `sources: [NAME.ts]`). Where: src/emit/printer.xsh, src/project/library.xsh, src/build/linking.xsh, src/build/modules.xsh, tests.",
+  "recommendation": "Write `NAME.js.map` beside each emitted unit with the `//# sourceMappingURL=NAME.js.map` trailer and a version-3 map (`file`, `sources`, `names`, `mappings`), and generate mappings for the linked bundle (linking and the module linker) so `bundle-library` can write one too. Gate: compare the map against pinned tsc `--noCheck --sourceMap` for the same inputs (shape and line/column resolution), keep the token/behaviour gates (`stuff-emit.xsh`, `stuff-current.xsh`, `stuff-web.xsh`) unchanged, and make the Stuff Worker build step carry the map as it does tsrs's.",
+  "scope": [
+    "src/emit/printer.xsh",
+    "src/project/library.xsh",
+    "src/build/linking.xsh",
+    "src/build/modules.xsh",
+    "tests",
+    "dev/external"
+  ]
+}
