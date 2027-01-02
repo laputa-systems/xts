@@ -1,5 +1,6 @@
 use src.core.locations
 use src.core.model
+use src.emit.sourcemap
 use src.project.library
 use src.project.linking
 use src.project.program
@@ -105,7 +106,7 @@ if args.len() >= 4 and args[0] == "transpile" {
   let names = args[shift + 2..]
   let outcome = library.transpile(source_files(root, names)?, names, scripts:, rewrite:, forced:)
   report(outcome)
-  let written = library.write_units(out, outcome.units)?
+  let written = library.write_units(out, outcome.units, root)?
   print $written
   exit 0
 }
@@ -122,7 +123,7 @@ if (args.len() == 4 or (args.len() == 5 and args[1] == "--iife")) and args[0] ==
   }
   let outcome = library.bundle(library.reachable(root, args[2 + shift])?, args[2 + shift], format, base)
   report(outcome)
-  let written = library.write_bundle(fp"{args[3 + shift]}", outcome)?
+  let written = library.write_bundle(fp"{args[3 + shift]}", outcome, root)?
   print $written
   exit 0
 }
@@ -167,12 +168,9 @@ if ! result.diagnostics.is_empty() {
 if args[0] == "bundle" {
   print $result.bundle
 } else if args[0] == "emit" {
-  let names: List[Str] = []
   for artifact in result.artifacts {
     let {name, output: js, ..} = artifact
-    let map_text = json.encode(
-      {version: 3, file: f"{name}.js", sources: [f"{name}.ts"], names: names, mappings: js.mappings},
-    )?
+    let map_text = sourcemap.document(file: f"{name}.js", sources: [f"{name}.ts"], mappings: js.mappings)?
     print (json.encode(
       {name: name, code: js.code, sourceMap: map_text, sha256: bytes.from_text(js.code).sha256().hex()},
     )?)
