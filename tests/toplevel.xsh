@@ -121,7 +121,7 @@ for row in [
   let parsed = parse(row.source)
   assert parsed.diagnostics.is_empty(), row.source
   assert printer.emit(parsed, true) is Err(.Unsupported), row.source
-  assert modules.bundle([parsed], {}) == modules.LinkResult(.Linked, row.code), row.source
+  assert modules.bundle([parsed], {}).code == row.code, row.source
 }
 ## A default import of a module that exports a default links when the entry reads it, and one whose module is outside the bundle stays Invalid.
 let importer = parse("import a from './x';\nconsole.log(a);")
@@ -131,7 +131,7 @@ var edges: Map[Str] = {}
 edges[modules.edge_key("toplevel.ts", "./x")] = "supplier.ts"
 var named_supplier = supplier
 named_supplier.source.name = "supplier.ts"
-assert modules.bundle([importer, named_supplier], edges) == modules.LinkResult(.Linked, "const m1_0 = 1;\nconst m1_1 = m1_0;\nconsole.log(m1_1);\n")
+assert modules.bundle([importer, named_supplier], edges).code == "const m1_0 = 1;\nconst m1_1 = m1_0;\nconsole.log(m1_1);\n"
 ## A namespace import, an async function and a general write to an undeclared name stay Unsupported, while a general call links as written.
 for source in ["import * as ns from './x';\nconsole.log(ns);", "export async function f() { return 1; }", "export function f() { missing = 1; }"] {
   let parsed = parse(source)
@@ -139,7 +139,7 @@ for source in ["import * as ns from './x';\nconsole.log(ns);", "export async fun
   assert printer.emit(parsed, true) is Err(.Unsupported), source
   assert modules.bundle([parsed], {}) == modules.LinkResult(.Unsupported, ""), source
 }
-assert modules.bundle([parse("print(1.0);")], {}) == modules.LinkResult(.Linked, "print(1.0);\n")
+assert modules.bundle([parse("print(1.0);")], {}).code == "print(1.0);\n"
 let project: Map[Str] = {"main.ts": "const a = 1;\nexport { a };", "tsconfig.json": p"tests/project/tsconfig.json".read_text()?, "ambient.d.ts": ""}
 assert program.compile(project, .Emit).artifacts[0].output.code == "const a = 1;\nexport { a };"
 assert program.compile(project, .Check).diagnostics.is_empty()

@@ -1,0 +1,25 @@
+name: release
+on:
+  push:
+    tags: ['release-*']
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      XSH_MODULE_PATH: .
+      XSH_PREPARED_CACHE: off
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: dev/acquire
+      - run: dev/acquire --offline
+      - run: .work/tools/xsh dev/release.xsh -- "$GITHUB_REF_NAME" "$RUNNER_TEMP/out"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/out/RELEASE" "$RUNNER_TEMP/out/xts-release-$GITHUB_SHA.tar.gz" "$RUNNER_TEMP/out/SHA256SUMS" "$RUNNER_TEMP/out/RELEASE"

@@ -1,11 +1,12 @@
 ##! Link the local modules of a library entry into one scope-hoisted module.
 use src.core.model
 use src.emit.printer
+use src.emit.sourcemap
 use src.parser.parser
 use src.project.exports
 
-## The bundled module, or the diagnostics that stop it. A problem the linker names is Unsupported; a syntax error in a linked module keeps its own diagnostics.
-export type Linked = {diagnostics: List[model.Diagnostic], code: Str}
+## The bundled module, its version-3 mappings over the `sources` module names in slot order, or the diagnostics that stop it. A problem the linker names is Unsupported; a syntax error in a linked module keeps its own diagnostics.
+export type Linked = {diagnostics: List[model.Diagnostic], code: Str, mappings: Str = "", sources: List[Str] = []}
 
 ## How the bundle is wrapped. An Esm bundle exports what the entry exports. An Iife bundle is one arrow function called at once, the form of bun build --format=iife without minify: it keeps no exports and no package imports, and its entry may be a script.
 export enum Format { Esm, Iife }
@@ -29,8 +30,17 @@ export pure relative(specifier: Str) -> Bool {
   specifier == "." or specifier == ".." or specifier.starts_with("./") or specifier.starts_with("../")
 }
 
+pure chunk_places(source_index: Int, anchors: List[sourcemap.Anchor]) -> List[sourcemap.Placement?] {
+  collect {
+    for anchor in anchors {
+      let place: sourcemap.Placement? = sourcemap.Placement(source: source_index, ...anchor)
+      yield place
+    }
+  }
+}
+
 pure stopped(message: Str) -> Linked {
-  Linked(diagnostics: [model.Diagnostic(category: .Unsupported, code: "unsupported", message:, file: model.FileId(index: 0), span: model.Span(start: 0, end: 0))], code: "")
+  Linked([model.Diagnostic(category: .Unsupported, code: "unsupported", message:, file: model.FileId(index: 0), span: model.Span(start: 0, end: 0))], "")
 }
 
 pure reference_kind(kind: model.Kind) -> Bool {
@@ -647,31 +657,49 @@ pure without_bindings(line: Str, repeated: List[Str]) -> Trimmed? {
 }
 
 pure written(project: exports.Project, order: List[Str], entry: Str, format: Format, base: Str, frees: Map[Set[Str]], layout: Layout) -> Linked {
+  var indexes = {[order[index]]: index for index in range(order.len())}
   var imports = []
+  var import_places: List[sourcemap.Placement?] = []
   var bodies = []
+  var body_places: List[sourcemap.Placement?] = []
   var imported: Set[Str] = set.empty()
   for name in order {
     let file = project.sources[name]
     let made = layout.modules[name]
+    let source_index = indexes.get(name) ?? 0
     var outside: Map[Str] = {}
     for stmt in file.statements {
       let literal = exports.external_of(project, name, stmt.specifier)
       outside[stmt.specifier] = base + literal unless literal == ""
     }
     return stopped(f"{name} imports a file outside the bundle, which stays an import of the bundle, but the bundle is not written below the project root") when base == "" and !outside.is_empty()
-    guard let lines = printer.emit_hoisted(file, exports.proven_bindings(project, file), name == entry and name not in layout.wrapped, printer.Slots(default_name: made.slot, outside:, rewrite: false)) else { return stopped(f"{name} has an unsupported emission") }
-    var inside = [f"const {alias.name} = {outer_name(layout.outers, alias.target)};" for alias in made.aliases]
+    guard let emitted = printer.emit_hoisted(file, exports.proven_bindings(project, file), name == entry and name not in layout.wrapped, printer.Slots(default_name: made.slot, outside:, rewrite: false)) else { return stopped(f"{name} has an unsupported emission") }
+    var inside = []
+    var inside_places: List[sourcemap.Placement?] = []
+    for alias in made.aliases {
+      inside += [f"const {alias.name} = {outer_name(layout.outers, alias.target)};"]
+      inside_places += [null]
+    }
     let packages = [package.name for package in packages_of(project, name, frees[name])]
     let repeated = [item for item in packages if item in imported]
     var dropped = 0
-    for line in lines {
+    for position in range(emitted.lines.len()) {
+      let line = emitted.lines[position]
+      let places = chunk_places(source_index, emitted.anchors[position])
       if line.starts_with("import '") or line.starts_with("import \"") {
         imports += [line]
+        import_places += places
       } else if line.starts_with("import ") {
         guard let kept = without_bindings(line, repeated) else { return stopped(f"{name} has an unsupported emission") }
-        imports += [kept.line] unless kept.line == ""
+        if kept.line != "" {
+          imports += [kept.line]
+          import_places += places
+        }
         dropped += kept.dropped
-      } else { inside += [line] }
+      } else {
+        inside += [line]
+        inside_places += places
+      }
     }
     return stopped(f"{name} has an unsupported emission") unless dropped == repeated.len()
     for item in packages { imported = imported.add(item) }
@@ -680,17 +708,37 @@ pure written(project: exports.Project, order: List[Str], entry: Str, format: For
       let inner = [target.local for target in returned].join(", ")
       let outer = [if outer_name(layout.outers, target) == target.local { target.local } else { f"{target.local}: {outer_name(layout.outers, target)}" } for target in returned].join(", ")
       bodies += [if returned.is_empty() { "(() => {" } else { "const { " + outer + " } = (() => {" }]
+      body_places += [null]
       bodies += inside
-      bodies += [if returned.is_empty() { "})();" } else { "return { " + inner + " };\n})();" }]
+      body_places += inside_places
+      if returned.is_empty() {
+        bodies += ["})();"]
+        body_places += [null]
+      } else {
+        bodies += ["return { " + inner + " };", "})();"]
+        body_places += [null, null]
+      }
     } else {
       bodies += inside
+      body_places += inside_places
     }
   }
   let surface = layout.tables[entry]
   if format == .Iife {
     return stopped(f"{entry} exports {surface.names[0]}, which an iife cannot keep") unless surface.names.is_empty()
     return stopped(f"{entry} or a module it reaches imports a package or a file outside the bundle, which an iife cannot hold") unless imports.is_empty()
-    return Linked(diagnostics: [], code: "(() => {\n" + bodies.join("\n") + "\n})();")
+    var lines = ["(() => {"]
+    var places: List[sourcemap.Placement?] = [null]
+    if bodies.is_empty() {
+      lines += [""]
+      places += [null]
+    } else {
+      lines += bodies
+      places += body_places
+    }
+    lines += ["})();"]
+    places += [null]
+    return Linked(diagnostics: [], code: lines.join("\n"), mappings: sourcemap.encode(places), sources: order)
   }
   let clause = collect {
     for exported in surface.names {
@@ -701,10 +749,17 @@ pure written(project: exports.Project, order: List[Str], entry: Str, format: For
     }
   }
   var lines = imports + bodies
-  lines += ["export { " + clause.join(", ") + " };"] unless clause.is_empty()
+  var places: List[sourcemap.Placement?] = import_places + body_places
+  if !clause.is_empty() {
+    lines += ["export { " + clause.join(", ") + " };"]
+    places += [null]
+  }
   let module_syntax = [line for line in lines if line.starts_with("import ") or line.starts_with("export ")]
-  lines += ["export {};"] when module_syntax.is_empty()
-  Linked(diagnostics: [], code: lines.join("\n"))
+  if module_syntax.is_empty() {
+    lines += ["export {};"]
+    places += [null]
+  }
+  Linked(diagnostics: [], code: lines.join("\n"), mappings: sourcemap.encode(places), sources: order)
 }
 
 # Every module at the top level of the bundle under its own names, and one that declares a name of an earlier module inside a function that returns its exports.
@@ -789,7 +844,7 @@ export pure link(project: exports.Project, entry: Str, format: Format, base = ".
   return stopped(f"{entry} is not a source of the project") when entry not in sources
   let walk = visit(project, entry, Walk(order: [], done: set.empty(), active: [], frees: {}, problem: "", syntax: ""), if format == .Iife { entry } else { "" })
   return stopped(walk.problem) when walk.problem != ""
-  return Linked(diagnostics: sources[walk.syntax].diagnostics, code: "") when walk.syntax != ""
+  return Linked(sources[walk.syntax].diagnostics, "") when walk.syntax != ""
   var taken: Set[Str] = set.empty()
   for name in walk.order {
     for used in walk.frees[name] { taken = taken.add(used) }
