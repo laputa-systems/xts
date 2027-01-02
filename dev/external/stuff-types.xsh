@@ -1,4 +1,4 @@
-##! Qualify XTS's native checker on the Stuff 3.0.2 Worker project against Microsoft tsc 7.1.2.
+##! Qualify XTS's native checker on the current Stuff Worker project against Microsoft tsc 7.1.2.
 use src.checker.standard
 use src.core.locations
 use src.core.model
@@ -13,7 +13,8 @@ type ControlSpec = {label: Str, file: Str, find: Str, replace: Str, code: Str = 
 const usage = "usage: xsh dev/external/stuff-types.xsh -- TSC [--tamper]"
 const print_ambient = "declare function print(x: number): void;\n"
 const source_repository = "https://github.com/laputa-systems/stuff"
-const source_revision = "43c9b4a25fcca0cb055d3e087ea59b0b1b2a8278"
+const source_revision = "806c47a641a52d3c086ab6e3023a9f4dc46ded0a"
+const fixture_root = "tests/external/stuff-current/crates/stuff-worker"
 const entry_control_tail = "export const stuffTypeControl: number = \"x\";\n"
 const coordinator_control_tail = "export const stuffModuleControl: number = \"y\";\n"
 const check_tsconfig = "{\"compilerOptions\":{\"moduleResolution\":\"bundler\",\"target\":\"es2022\",\"lib\":[\"ES2022\",\"DOM\",\"DOM.Iterable\"]}}\n"
@@ -112,10 +113,10 @@ let dirty: List[List[Str]] = collect {
 receipt["git"] = {head: head_run.stdout.trim(), dirty: dirty}
 
 let fixtures = [
-  Recorded(name: "entry.ts", sha256: "a78fb337ec8c74ffe6eb69622a743e8343cf1bfcc15292272cc99a6f83b851cf"),
+  Recorded(name: "entry.ts", sha256: "45d1faf8cc39531f3de7732eb1965c09a7982c61c36d162a40c862715e5b1b0b"),
   Recorded(name: "tsconfig.json", sha256: "b16120b0613e7ffc3278a3de532dcb2d9bb58abae151546fd0a6b0201a6f65c9"),
   Recorded(name: "src/coordinator.ts", sha256: "42e71b11dbd0bcd7293141389f02dac2e5db065e605f3fe8324031922e2d981c"),
-  Recorded(name: "src/gateway.ts", sha256: "a5fa1df60a0e922dff71c3eae4f0e72fb1d59eb7263ca8eb9a89b61b4dbf7e62"),
+  Recorded(name: "src/gateway.ts", sha256: "a5ef7c7ba2ea5f31ce678852bd0ea80a36a6d2baa6e2e423bdd757eb985411ea"),
   Recorded(name: "src/globals.d.ts", sha256: "8301ac01215cf8bfd129aaa88b2a1c941cfdad4297e96b01b6a393b564cb4f2e"),
   Recorded(name: "src/runtime-types.ts", sha256: "6260b19bc68c1d878e93d4be13847d564a534980df54ef4e365b35da9647cf05"),
   Recorded(name: "src/s3.ts", sha256: "13163467dd58deaff18be1ca5ecc5508328c768325722468680a93dc434fa206"),
@@ -134,7 +135,7 @@ let fixtures = [
 ]
 var inputs: List[List[Str]] = []
 for file in fixtures {
-  let path = f"tests/external/stuff/{file.name}"
+  let path = f"{fixture_root}/{file.name}"
   let digest = file_sha(fp"{path}")
   guard digest == file.sha256 else {
     receipt["inputs"] = inputs
@@ -165,7 +166,7 @@ guard version_run.status.ok and "7.1.2" in version else {
 receipt["tsc"] = {path: args[0], version: version, sha256: tsc_digest}
 print f"tsc: {args[0]} {version} sha256 {tsc_digest}"
 print f"source: {source_repository} revision {source_revision}"
-print f"fixtures: {fixtures.len()} stuff 3.0.2 worker inputs match their recorded sha256"
+print f"fixtures: {fixtures.len()} current stuff worker inputs match their recorded sha256"
 
 let workspace = fs.tempdir_in(p".work/tmp")?
 let root = workspace.host_path()?
@@ -192,7 +193,7 @@ print f"libs: {lib_sources.len()} es2022,dom,dom.iterable declaration files sha2
 for file in fixtures {
   let target = fp"{pkg}/{file.name}"
   target.parent().mkdir()
-  target.write(fp"tests/external/stuff/{file.name}".read_bytes()?)
+  target.write(fp"{fixture_root}/{file.name}".read_bytes()?)
 }
 # The Worker's tsconfig include (entry.ts, src/**/*.ts, build/wasm/*.d.ts) is replaced by explicit files over the same roots, with noEmit; every other option is upstream's.
 let derived_tsconfig = json.encode(
