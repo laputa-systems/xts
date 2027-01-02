@@ -2,6 +2,33 @@
 
 XTS is an experimental TypeScript 7.1 toolchain written in XSH. It checks, erases and links the [original project](tests/project) and [multiple-import project](tests/multiple) in this repository. The [roadmap](docs/roadmap.md) describes the intended Bun surface, open qualification work and performance goals. Development follows the [Fleet Creed](https://github.com/laputa-systems/stuff/blob/main/docs/charter.md), [XSH charter](https://github.com/laputa-systems/xsh/blob/master/docs/charter.md) and [agent guide](AGENTS.md).
 
+## Install a release
+
+Releases are tagged `release-<sha>` and attach `xts-release-<sha>.tar.gz`, `SHA256SUMS` and `RELEASE`. Extract the archive into an install directory and run `./xts`; symlink it onto `PATH` if you want `xts` from any directory. The launcher resolves its own location, so it also works through a symlink and from any working directory.
+
+```sh
+sha=release-<sha>
+curl -fsSL "https://github.com/laputa-systems/xts/releases/download/$sha/xts-release-<sha>.tar.gz" -o xts-release.tar.gz
+curl -fsSL "https://github.com/laputa-systems/xts/releases/download/$sha/SHA256SUMS" -o SHA256SUMS
+sha256sum -c SHA256SUMS
+mkdir -p "$HOME/.local/xts"
+tar -xzf xts-release.tar.gz -C "$HOME/.local/xts"
+ln -s "$HOME/.local/xts/xts" "$HOME/.local/bin/xts"
+xts --version
+```
+
+The first run downloads and verifies the pinned `xsh` for the host target into `<install>/.work/tools` through `dev/acquire xsh`. Bootstrap needs curl, sha256sum and jaq; Linux hosts without jaq also need tar and xz so acquisition can install its pinned jaq. `dev/acquire --offline` re-verifies the pinned files without network access.
+
+The archive contains `src/`, `dev/acquire`, `tools.toml`, the `xts` launcher, `README.md`, `LICENSE`, `LICENSING.md` and `RELEASE`. `RELEASE` records the tag, the XTS source revision, the xsh revision and the size and SHA-256 of the xsh and xsht pins for all three targets. `xts --version` prints `xts 0.0.1 (xsh <revision>)`. `xsht` and `buildlib` are development and CI tools: `dev/acquire` with no tool names installs all three for a checkout, and `dev/acquire xsh` installs only the runtime.
+
+Build the archive from a clean checkout at the release commit:
+
+```sh
+xsh dev/release.xsh -- release-<sha> OUT
+```
+
+`.github/workflows/release.yml` runs this script on a `release-<sha>` tag push and attaches the archive, `SHA256SUMS` and `RELEASE` to the GitHub release. The release gate installs the archive into an empty directory, checks `xts --version` and `dev/acquire --offline`, and requires `xts transpile` and `xts bundle-library` to match the checkout at the same revision byte for byte.
+
 ## Run locally
 
 Use Linux amd64 or arm64, or an Apple silicon Mac. Bootstrap requires curl, sha256sum, unzip and jaq with TOML support. On Linux without jaq, acquisition also uses tar and xz to install the fleet pin locally. Run from the repository root.
@@ -23,7 +50,7 @@ xsh src/xts.xsh -- check tests/multiple
 xsh src/xts.xsh -- bundle --check tests/multiple
 ```
 
-[tools.toml](tools.toml) locks the per-platform pair at b2930301 and Buildlib at c92aedf9. The offline command verifies sizes and SHA-256 before use. The conformance profile runs the local suite, including negative controls. Performance runs small correctness probes only. Native sources, tests and benchmarks must pass `xsht lint --runless`. The Go reference and Bun runs are development-only.
+[tools.toml](tools.toml) locks the per-platform pair at 752192c27 and Buildlib at c92aedf9. `dev/acquire [--offline] [xsh] [xsht] [buildlib]` installs the named tools, or all three when none is named. The offline command verifies sizes and SHA-256 before use. The conformance profile runs the local suite, including negative controls. Performance runs small correctness probes only. Native sources, tests and benchmarks must pass `xsht lint --runless`. The Go reference and Bun runs are development-only.
 
 The CLI accepts `check [--json] PROJECT`, `emit [--check] PROJECT` and `bundle [--check] PROJECT`. `check --json` prints `{"diagnostics": [...codes], "unresolved": N}` and exits as `check` does. Ordinary emit and bundle skip checking. Checked failures publish no artifacts. Check and bundle start at main.ts, use the bundler/noLib tsconfig and probe sibling .ts files for extensionless and .js imports. Checking imported identity functions requires ambient.d.ts. Standalone checked scripts can declare their own inputs. Standalone emit reads the directory's non-declaration TypeScript files independently. Each emitted line is a JSON object with code, digest and serialized source map v3. Bundle writes linked JavaScript. Statement starts use UTF-16 columns.
 
