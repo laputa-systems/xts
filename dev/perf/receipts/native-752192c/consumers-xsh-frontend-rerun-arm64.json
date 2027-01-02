@@ -1,0 +1,68 @@
+{
+  "host_after": {
+    "hostname": "782fc2c44f1d",
+    "load_fifteen": 2.294921875,
+    "load_five": 1.32421875,
+    "load_one": 0.3857421875,
+    "machine": "aarch64",
+    "release": "7.3.7",
+    "sysname": "Linux",
+    "uptime_seconds": 2694
+  },
+  "host_before": {
+    "hostname": "782fc2c44f1d",
+    "load_fifteen": 2.30419921875,
+    "load_five": 1.318359375,
+    "load_one": 0.1865234375,
+    "machine": "aarch64",
+    "release": "7.3.7",
+    "sysname": "Linux",
+    "uptime_seconds": 2684
+  },
+  "modes": [
+    "cold"
+  ],
+  "results": [
+    {
+      "mode": "cold",
+      "workloads": [
+        {
+          "alloc_count_gated": true,
+          "artifacts": [],
+          "cpu_ns_median": 9844836000,
+          "differences": [],
+          "env_cache": null,
+          "exit_status": 0,
+          "gate": "ok",
+          "id": "xsh-frontend",
+          "instrumented": null,
+          "lib": null,
+          "max_rss_bytes": 1567879168,
+          "mode": "cold",
+          "native_evidence": null,
+          "precompiled": null,
+          "reason": "",
+          "receipt": null,
+          "rounds": 1,
+          "samples": [
+            {
+              "cpu_ns": 9844836000,
+              "max_rss_bytes": 1567879168,
+              "receipt": null,
+              "wall_ns": 9818536296
+            }
+          ],
+          "skipped": false,
+          "stderr_bytes": 58,
+          "stderr_sha256": "08110346fef9cb64b09795a851e2cf8820405a1cd92b73e6690e3ae0a7a1ee69",
+          "stdout_bytes": 0,
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "wall_ns_max": 9818536296,
+          "wall_ns_median": 9818536296,
+          "wall_ns_min": 9818536296
+        }
+      ]
+    }
+  ],
+  "warmup": 0
+}
