@@ -713,8 +713,16 @@ pure finish(files: Map[Str], graph: Graph, operation: Operation, parsed_librarie
     return ResultSet(diagnostics: [], artifacts: [], bundle:)
   }
 
-  let named: Map[model.Parsed] = {file.source.name: file for file in sources}
-  let project = exports.Project(sources: named)
+  var named: Map[model.Parsed] = {file.source.name: file for file in sources}
+  if operation == .Emit {
+    var slot = graph.base + sources.len()
+    for name in files.keys() |> sort {
+      continue unless model.declaration_file(name) and name not in named
+      named[name] = parse(files, slot, name)
+      slot += 1
+    }
+  }
+  let project = exports.Project(sources: named, whole: operation == .Emit)
   let artifacts: List[Artifact] = collect {
     for file in sources {
       if file.source.name in files {
