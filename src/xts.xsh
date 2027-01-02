@@ -7,6 +7,8 @@ use src.resolve.resolver
 
 const USAGE = "usage: xts (check|emit|bundle) [--check] PROJECT"
 
+const VERSION = "0.0.1"
+
 const SUPPORT = """
 Maintained by Joshua Li: https://github.com/laputa-systems/xts
 Bugs and features: TODO.md in that repository (follow its AGENTS.md), or its issue tracker.
@@ -34,10 +36,29 @@ proc report(outcome: library.Outcome) {
   exit 1
 }
 
+proc runtime_revision() [process, env] -> Str? {
+  guard let exe = applet.current_exe() else { return null }
+  let probed = try run.capture --text $exe --version
+  if let Ok(ran) = probed {
+    if ran.status.exited_with(0) {
+      let found = rx"^xsh [^ ]+ \(([0-9a-f]{40}(?:-dirty)?)\)$".captures(ran.stdout.trim())
+      return found[1] when found.len() == 2
+    }
+  }
+  null
+}
+
 if args in [["-h"], ["--help"]] {
   print $USAGE
   print ""
   print $SUPPORT
+  exit 0
+}
+
+if args == ["--version"] {
+  let suffix = if let revision = runtime_revision() { f" (xsh {revision})" } else { "" }
+  print f"xts {VERSION}{suffix}"
+  if unix.isatty(1) { print $SUPPORT }
   exit 0
 }
 
